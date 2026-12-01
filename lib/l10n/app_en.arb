@@ -203,6 +203,7 @@
   "@searchPartiallyUnavailable": {
     "placeholders": {"count": {"type": "int"}}
   },
+  "searchBookMatchesUnavailable": "Could not load all matching books. Book filters and chapter counts may be incomplete.",
   "@searchFailed": {
     "placeholders": {
       "error": {"type": "Object"}
@@ -225,9 +226,13 @@
   "@searchResultLimitReached": {
     "placeholders": {"limit": {"type": "int"}}
   },
-  "searchAllBooks": "All ({count})",
-  "@searchAllBooks": {
-    "placeholders": {"count": {"type": "int"}}
+  "searchAllBooks": "All books",
+  "searchBookChapterCount": "{title} · {count, plural, one{1 matching chapter} other{{count} matching chapters}}",
+  "@searchBookChapterCount": {
+    "placeholders": {
+      "title": {"type": "String"},
+      "count": {"type": "int"}
+    }
   },
   "noSearchResults": "No matching results",
   "bookmarksTitle": "Bookmarks",

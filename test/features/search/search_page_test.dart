@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:search_reader/core/db/daos.dart';
 import 'package:search_reader/core/db/text_index.dart';
+import 'package:search_reader/features/reader/reader_page.dart';
 import 'package:search_reader/features/search/search_page.dart';
 import 'package:search_reader/features/search/search_service.dart';
 import 'package:search_reader/l10n/app_localizations.dart';
@@ -23,14 +24,14 @@ void main() {
     );
   }
 
-  SearchHit hit(String label) => SearchHit(
+  SearchHit hit(String label, {int charOffset = 0}) => SearchHit(
     bookId: label.hashCode,
     bookTitle: '$label-book',
     chapterId: label.hashCode,
     chapterIndex: 0,
     chapterTitle: '$label-chapter',
     snippet: label,
-    charOffset: 0,
+    charOffset: charOffset,
     matchLength: label.length,
   );
 
@@ -40,6 +41,7 @@ void main() {
 
     Future<SearchResultSet> search(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
     }) {
       cancellationChecks[raw] = isCancelled;
@@ -73,6 +75,7 @@ void main() {
 
     Future<SearchResultSet> search(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
     }) => completer.future;
 
@@ -94,6 +97,7 @@ void main() {
     var calls = 0;
     Future<SearchResultSet> search(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
     }) async {
       calls++;
@@ -108,14 +112,18 @@ void main() {
     expect(calls, 0);
   });
 
-  testWidgets('多本书结果显示数量并可按书筛选', (tester) async {
+  testWidgets('完整结果按章节去重计数并在本地筛选', (tester) async {
+    final calls = <int?>[];
     Future<SearchResultSet> search(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
-    }) async => SearchResultSet(
-      hits: [hit('first'), hit('second'), hit('second')],
-      truncated: true,
-    );
+    }) async {
+      calls.add(bookId);
+      return SearchResultSet(
+        hits: [hit('first'), hit('second'), hit('second')],
+      );
+    }
 
     await tester.pumpWidget(buildSubject(search));
     await tester.enterText(find.byType(TextField), 'query');
@@ -123,10 +131,118 @@ void main() {
 
     expect(find.byKey(const ValueKey('search-book-filters')), findsOneWidget);
     expect(find.text('3 results'), findsOneWidget);
-    await tester.tap(find.text('first-book (1)'));
+    expect(find.text('second-book · 1 matching chapter'), findsOneWidget);
+    await tester.tap(find.text('first-book · 1 matching chapter'));
     await tester.pumpAndSettle();
     expect(find.text('first-book · first-chapter'), findsOneWidget);
     expect(find.text('second-book · second-chapter'), findsNothing);
+    expect(calls, [null]);
+  });
+
+  testWidgets('截断后可查询未出现在全库列表中的书并跳转到它的命中位置', (tester) async {
+    final calls = <int?>[];
+    final first = hit('first');
+    final hidden = hit('hidden', charOffset: 42);
+    Future<SearchResultSet> search(
+      String raw, {
+      int? bookId,
+      SearchCancellationCheck? isCancelled,
+    }) async {
+      calls.add(bookId);
+      if (bookId != null) return SearchResultSet(hits: [hidden]);
+      return SearchResultSet(
+        hits: List.filled(100, first),
+        truncated: true,
+        indexedBookMatches: [
+          SearchBookMatch(
+            bookId: first.bookId,
+            title: first.bookTitle,
+            chapterCount: 2,
+          ),
+          SearchBookMatch(
+            bookId: hidden.bookId,
+            title: hidden.bookTitle,
+            chapterCount: 1,
+          ),
+        ],
+      );
+    }
+
+    await tester.pumpWidget(buildSubject(search));
+    await tester.enterText(find.byType(TextField), 'query');
+    await tester.pumpAndSettle();
+    expect(find.text('Showing the first 100'), findsOneWidget);
+    expect(find.text('hidden-book · hidden-chapter'), findsNothing);
+
+    final hiddenFilter = find.text('hidden-book · 1 matching chapter');
+    await tester.ensureVisible(hiddenFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(hiddenFilter);
+    await tester.pumpAndSettle();
+
+    expect(calls, [null, hidden.bookId]);
+    expect(find.text('Showing the first 100'), findsNothing);
+    expect(find.text('first-book · first-chapter'), findsNothing);
+    await tester.tap(find.text('hidden-book · hidden-chapter'));
+    await tester.pumpAndSettle();
+    final reader = tester.widget<ReaderPage>(find.byType(ReaderPage));
+    expect(reader.bookId, hidden.bookId);
+    expect(reader.searchContext?.targets.single.charOffset, 42);
+  });
+
+  testWidgets('切回全库后忽略未完成的按书查询', (tester) async {
+    final first = hit('first');
+    final hidden = hit('hidden');
+    final pending = Completer<SearchResultSet>();
+    SearchCancellationCheck? bookCancelled;
+    Future<SearchResultSet> search(
+      String raw, {
+      int? bookId,
+      SearchCancellationCheck? isCancelled,
+    }) async {
+      if (bookId != null) {
+        bookCancelled = isCancelled;
+        return pending.future;
+      }
+      return SearchResultSet(
+        hits: [first],
+        truncated: true,
+        indexedBookMatches: [
+          SearchBookMatch(
+            bookId: first.bookId,
+            title: first.bookTitle,
+            chapterCount: 1,
+          ),
+          SearchBookMatch(
+            bookId: hidden.bookId,
+            title: hidden.bookTitle,
+            chapterCount: 1,
+          ),
+        ],
+      );
+    }
+
+    await tester.pumpWidget(buildSubject(search));
+    await tester.enterText(find.byType(TextField), 'query');
+    await tester.pumpAndSettle();
+    final hiddenFilter = find.text('hidden-book · 1 matching chapter');
+    await tester.ensureVisible(hiddenFilter);
+    await tester.pumpAndSettle();
+    await tester.tap(hiddenFilter);
+    await tester.pump();
+    expect(bookCancelled?.call(), isFalse);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    final allBooksFilter = find.text('All books');
+    await tester.ensureVisible(allBooksFilter);
+    await tester.pump();
+    await tester.tap(allBooksFilter);
+    expect(bookCancelled?.call(), isTrue);
+    pending.complete(SearchResultSet(hits: [hidden]));
+    await tester.pumpAndSettle();
+
+    expect(find.text('first-book · first-chapter'), findsOneWidget);
+    expect(find.text('hidden-book · hidden-chapter'), findsNothing);
   });
 
   testWidgets('摘要前文含连续换行时关键词仍在两行内可见', (tester) async {
@@ -136,6 +252,7 @@ void main() {
     final snippet = makeSnippetForMatch(content, query, match);
     Future<SearchResultSet> search(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
     }) async => SearchResultSet(
       hits: [
@@ -181,6 +298,7 @@ void main() {
       var attempts = 0;
       Future<SearchResultSet> search(
         String raw, {
+        int? bookId,
         SearchCancellationCheck? isCancelled,
       }) async {
         attempts++;

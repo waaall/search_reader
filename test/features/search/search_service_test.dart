@@ -8,7 +8,11 @@ import 'package:search_reader/core/db/daos.dart';
 import 'package:search_reader/core/storage/book_storage.dart';
 import 'package:search_reader/features/search/search_service.dart';
 
+import '../../support/application_fixture.dart';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   test('多个书籍命中时不读取任何整本全文', () async {
     final rows = [
       _row(bookId: 1, title: '书一', content: '前文你好后文'),
@@ -88,10 +92,8 @@ void main() {
   test('同一章节返回多个出现位置且英文定位不区分大小写', () async {
     const content = 'Alice 先出现，随后 ALICE 再出现。';
     final storage = _FakeBookStorage({1: content});
-    final service = SearchService(
-      dao: _FakeSearchDao([_row(bookId: 1, title: '书', content: content)]),
-      storage: storage,
-    );
+    final dao = _FakeSearchDao([_row(bookId: 1, title: '书', content: content)]);
+    final service = SearchService(dao: dao, storage: storage, resultLimit: 2);
 
     final result = await service.search('alice');
 
@@ -101,6 +103,9 @@ void main() {
       content.indexOf('ALICE'),
     ]);
     expect(result.hits.every((hit) => hit.matchLength == 5), isTrue);
+    expect(result.truncated, isFalse);
+    expect(result.bookMatches.single.chapterCount, 1);
+    expect(dao.bookMatchQueries, 0);
   });
 
   test('摘要合并空白但保留原文文件、命中数量与跳转坐标', () async {
@@ -156,8 +161,14 @@ void main() {
 
   test('结果超过展示上限时截断并明确标记', () async {
     const content = '命中 命中 命中';
+    final dao = _FakeSearchDao(
+      [_row(bookId: 1, title: '书', content: content)],
+      indexedBookMatches: const [
+        SearchBookMatch(bookId: 1, title: '书', chapterCount: 1),
+      ],
+    );
     final service = SearchService(
-      dao: _FakeSearchDao([_row(bookId: 1, title: '书', content: content)]),
+      dao: dao,
       storage: _FakeBookStorage({1: content}),
       resultLimit: 2,
     );
@@ -166,6 +177,76 @@ void main() {
 
     expect(result.hits, hasLength(2));
     expect(result.truncated, isTrue);
+    expect(result.bookMatches.single.chapterCount, 1);
+    expect(dao.bookMatchQueries, 1);
+
+    final filtered = await service.search('命中', bookId: 1);
+    expect(filtered.truncated, isTrue);
+    expect(filtered.hits, hasLength(2));
+    expect(dao.bookMatchQueries, 1);
+  });
+
+  test('截断的全库结果保留所有命中书籍和章节数，按书可定位遗漏的结果', () async {
+    final fixture = ApplicationFixture();
+    await fixture.open();
+    addTearDown(fixture.close);
+    final first = await fixture.importBytes(
+      '甲书.txt',
+      utf8.encode('第一章\n${'江湖风云。' * 140}\n第二章\n又回到江湖。'),
+    );
+    final second = await fixture.importBytes(
+      '乙书.txt',
+      utf8.encode('第一章\n开头无匹配。\n第二章\n一行前文。\n江湖就在这里。'),
+    );
+    final service = SearchService(
+      dao: SearchDao(database: fixture.db),
+      storage: fixture.storage,
+    );
+
+    final global = await service.search('江湖');
+
+    expect(global.truncated, isTrue);
+    expect(global.hits, hasLength(kDefaultSearchResultLimit));
+    expect(global.hits.map((hit) => hit.bookId).toSet(), {first.bookId});
+    expect(
+      {for (final book in global.bookMatches) book.bookId: book.chapterCount},
+      {first.bookId: 2, second.bookId: 1},
+    );
+
+    final filtered = await service.search('江湖', bookId: second.bookId);
+
+    expect(filtered.truncated, isFalse);
+    expect(filtered.hits.single.bookId, second.bookId);
+    expect(filtered.hits.single.chapterIndex, 1);
+    expect(filtered.hits.single.charOffset, '第二章\n一行前文。\n'.length);
+    expect(filtered.hits.single.snippet, contains('<mark>江湖</mark>'));
+  });
+
+  test('候选章节触顶且部分读取失败时仍统计书籍，统计失败保留可读结果', () async {
+    const content = '正文里的命中';
+    final dao = _FakeSearchDao([
+      for (final id in [1, 2, 3])
+        _row(bookId: id, title: '书$id', content: content),
+    ]);
+    final service = SearchService(
+      dao: dao,
+      storage: _FakeBookStorage(
+        {1: content, 2: content, 3: content},
+        beforeRead: (bookId) async {
+          if (bookId == 2) throw const FileSystemException('暂时无法访问');
+        },
+      ),
+      resultLimit: 2,
+    );
+
+    final result = await service.search('命中');
+
+    expect(dao.bookMatchQueries, 1);
+    expect(result.truncated, isTrue);
+    expect(result.issues.single.bookId, 2);
+    expect(result.bookMatchesUnavailable, isTrue);
+    expect(result.bookMatches.map((book) => book.bookId), [1, 3]);
+    expect(result.hits.map((hit) => hit.bookId), [1, 3]);
   });
 
   test('查询词跨文件块时仍返回一次正确命中', () async {
@@ -267,16 +348,28 @@ ChapterMatchRow _row({
 }
 
 class _FakeSearchDao extends SearchDao {
-  _FakeSearchDao(this.rows);
+  _FakeSearchDao(this.rows, {this.indexedBookMatches});
 
   final List<ChapterMatchRow> rows;
+  final List<SearchBookMatch>? indexedBookMatches;
+  int bookMatchQueries = 0;
 
   @override
   Future<List<ChapterMatchRow>> queryMatches(
     String ftsQuery, {
     int limit = 100,
+    int? bookId,
   }) async {
-    return rows.take(limit).toList(growable: false);
+    return rows
+        .where((row) => bookId == null || row.bookId == bookId)
+        .take(limit)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<SearchBookMatch>> queryMatchingBooks(String ftsQuery) async {
+    bookMatchQueries++;
+    return indexedBookMatches ?? (throw StateError('无法统计命中书籍'));
   }
 }
 

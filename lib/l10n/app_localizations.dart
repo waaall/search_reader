@@ -572,6 +572,12 @@ abstract class AppLocalizations {
   /// **'Could not read {count} chapters. Results may be incomplete.'**
   String searchPartiallyUnavailable(int count);
 
+  /// No description provided for @searchBookMatchesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load all matching books. Book filters and chapter counts may be incomplete.'**
+  String get searchBookMatchesUnavailable;
+
   /// No description provided for @searchEmptyHint.
   ///
   /// In en, this message translates to:
@@ -605,8 +611,14 @@ abstract class AppLocalizations {
   /// No description provided for @searchAllBooks.
   ///
   /// In en, this message translates to:
-  /// **'All ({count})'**
-  String searchAllBooks(int count);
+  /// **'All books'**
+  String get searchAllBooks;
+
+  /// No description provided for @searchBookChapterCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} · {count, plural, one{1 matching chapter} other{{count} matching chapters}}'**
+  String searchBookChapterCount(String title, int count);
 
   /// No description provided for @noSearchResults.
   ///

@@ -491,11 +491,33 @@ class ChapterMatchRow {
   });
 }
 
+class SearchBookMatch {
+  final int bookId;
+  final String title;
+  final int chapterCount;
+
+  const SearchBookMatch({
+    required this.bookId,
+    required this.title,
+    required this.chapterCount,
+  });
+}
+
 class SearchDao {
   SearchDao({Database? database}) : _database = database;
 
   final Database? _database;
   Database get _db => _database ?? AppDatabase.instance.db;
+
+  static const _matchingChapters = '''
+    FROM chapters_fts
+    JOIN chapters c ON chapters_fts.rowid = c.id
+    JOIN books b ON c.book_id = b.id
+    WHERE chapters_fts MATCH ?
+      AND NOT EXISTS (
+        SELECT 1 FROM import_jobs job WHERE job.book_id = b.id
+      )
+  ''';
 
   // 跨书全文搜索：返回命中章节的元信息 + 起止位置 + 文件路径。
   // 这里的 limit 是候选章节数；最终出现位置数量由 SearchService 单独限制。
@@ -504,6 +526,7 @@ class SearchDao {
   Future<List<ChapterMatchRow>> queryMatches(
     String ftsQuery, {
     int limit = 100,
+    int? bookId,
   }) async {
     if (ftsQuery.trim().isEmpty) return const [];
     if (limit <= 0) return const [];
@@ -520,17 +543,12 @@ class SearchDao {
         c.end_char AS chapter_end,
         c.start_byte AS chapter_start_byte,
         c.end_byte AS chapter_end_byte
-      FROM chapters_fts
-      JOIN chapters c ON chapters_fts.rowid = c.id
-      JOIN books b ON c.book_id = b.id
-      WHERE chapters_fts MATCH ?
-        AND NOT EXISTS (
-          SELECT 1 FROM import_jobs job WHERE job.book_id = b.id
-        )
+      $_matchingChapters
+      ${bookId == null ? '' : 'AND b.id = ?'}
       ORDER BY rank, b.id, c.chapter_index
       LIMIT ?
       ''',
-      [ftsQuery, limit],
+      [ftsQuery, ?bookId, limit],
     );
     return rows
         .map(
@@ -548,5 +566,25 @@ class SearchDao {
           ),
         )
         .toList();
+  }
+
+  Future<List<SearchBookMatch>> queryMatchingBooks(String ftsQuery) async {
+    final rows = await _db.rawQuery(
+      '''
+      SELECT b.id, b.title, COUNT(*) AS chapter_count
+      $_matchingChapters
+      GROUP BY b.id, b.title
+      ORDER BY b.title, b.id
+    ''',
+      [ftsQuery],
+    );
+    return [
+      for (final row in rows)
+        SearchBookMatch(
+          bookId: row['id'] as int,
+          title: row['title'] as String,
+          chapterCount: row['chapter_count'] as int,
+        ),
+    ];
   }
 }

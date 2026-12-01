@@ -1,4 +1,6 @@
 // 全文搜索服务：查询 FTS 元数据并从正式书籍文件生成摘要和跳转位置。
+import 'dart:developer' as developer;
+
 import '../../core/db/daos.dart';
 import '../../core/db/text_index.dart';
 import '../../core/storage/book_storage.dart';
@@ -11,14 +13,40 @@ class SearchResultSet {
   final List<SearchHit> hits;
   final bool truncated;
   final List<SearchReadIssue> issues;
+  final bool bookMatchesUnavailable;
+  final List<SearchBookMatch>? _indexedBookMatches;
 
   const SearchResultSet({
     required this.hits,
     this.truncated = false,
     this.issues = const [],
-  });
+    this.bookMatchesUnavailable = false,
+    List<SearchBookMatch>? indexedBookMatches,
+  }) : _indexedBookMatches = indexedBookMatches;
 
   bool get isIncomplete => issues.isNotEmpty;
+
+  List<SearchBookMatch> get bookMatches {
+    final indexed = _indexedBookMatches;
+    if (indexed != null) return indexed;
+
+    final books = <int, ({String title, Set<int> chapterIds})>{};
+    for (final hit in hits) {
+      final book = books.putIfAbsent(
+        hit.bookId,
+        () => (title: hit.bookTitle, chapterIds: <int>{}),
+      );
+      book.chapterIds.add(hit.chapterId);
+    }
+    return [
+      for (final entry in books.entries)
+        SearchBookMatch(
+          bookId: entry.key,
+          title: entry.value.title,
+          chapterCount: entry.value.chapterIds.length,
+        ),
+    ];
+  }
 
   static const empty = SearchResultSet(hits: []);
 }
@@ -56,10 +84,11 @@ class SearchService {
   // 章节原文生成每一个出现位置。队列确保旧请求释放文件后再开始新请求。
   Future<SearchResultSet> search(
     String raw, {
+    int? bookId,
     SearchCancellationCheck? isCancelled,
   }) async {
     final next = _searchQueue.then(
-      (_) => _searchNow(raw, isCancelled: isCancelled),
+      (_) => _searchNow(raw, bookId: bookId, isCancelled: isCancelled),
     );
     _searchQueue = next.catchError((_) => SearchResultSet.empty);
     return next;
@@ -67,6 +96,7 @@ class SearchService {
 
   Future<SearchResultSet> _searchNow(
     String raw, {
+    required int? bookId,
     SearchCancellationCheck? isCancelled,
   }) async {
     if (isCancelled?.call() ?? false) return SearchResultSet.empty;
@@ -74,12 +104,17 @@ class SearchService {
     final ftsQuery = toBigramQuery(raw);
     if (ftsQuery.isEmpty) return SearchResultSet.empty;
     // 多取一个候选章节，用来判断是否已经触及展示上限。
-    final matches = await _dao.queryMatches(ftsQuery, limit: resultLimit + 1);
+    final matches = await _dao.queryMatches(
+      ftsQuery,
+      limit: resultLimit + 1,
+      bookId: bookId,
+    );
     if (isCancelled?.call() ?? false) return SearchResultSet.empty;
     if (matches.isEmpty) return SearchResultSet.empty;
 
     final hits = <SearchHit>[];
     final issues = <SearchReadIssue>[];
+    var truncated = matches.length > resultLimit;
     for (final match in matches) {
       if (isCancelled?.call() ?? false) return SearchResultSet.empty;
       _ChapterSearchResult? chapterResult;
@@ -118,21 +153,35 @@ class SearchService {
         );
       }
       if (hits.length > resultLimit || chapterResult.hasMore) {
-        return SearchResultSet(
-          hits: hits.take(resultLimit).toList(growable: false),
-          truncated: true,
-          issues: List.unmodifiable(issues),
-        );
+        truncated = true;
+        break;
       }
     }
 
-    // resultLimit + 1 个候选章节说明数据库侧也触及上限。正常的
-    // bigram 命中都会产生至少一个精确位置，因此应提示仍有候选未展示。
-    final candidateLimitReached = matches.length > resultLimit;
+    // 截断可能隐藏整本命中的书。此时从索引统计章节，无需再读取正文。
+    List<SearchBookMatch>? indexedBookMatches;
+    var bookMatchesUnavailable = false;
+    if (truncated && bookId == null) {
+      if (isCancelled?.call() ?? false) return SearchResultSet.empty;
+      try {
+        indexedBookMatches = await _dao.queryMatchingBooks(ftsQuery);
+      } catch (error, stackTrace) {
+        bookMatchesUnavailable = true;
+        developer.log(
+          '无法查询完整的命中书籍列表',
+          name: 'search_reader.search',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      if (isCancelled?.call() ?? false) return SearchResultSet.empty;
+    }
     return SearchResultSet(
       hits: hits.take(resultLimit).toList(growable: false),
-      truncated: candidateLimitReached || hits.length > resultLimit,
+      truncated: truncated,
       issues: List.unmodifiable(issues),
+      indexedBookMatches: indexedBookMatches,
+      bookMatchesUnavailable: bookMatchesUnavailable,
     );
   }
 

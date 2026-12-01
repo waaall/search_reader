@@ -308,6 +308,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get searchBookMatchesUnavailable =>
+      'Could not load all matching books. Book filters and chapter counts may be incomplete.';
+
+  @override
   String get searchEmptyHint =>
       'Enter keywords to search chapters across your library.';
 
@@ -331,8 +335,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String searchAllBooks(int count) {
-    return 'All ($count)';
+  String get searchAllBooks => 'All books';
+
+  @override
+  String searchBookChapterCount(String title, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count matching chapters',
+      one: '1 matching chapter',
+    );
+    return '$title · $_temp0';
   }
 
   @override

@@ -19,6 +19,7 @@ import 'search_service.dart';
 typedef SearchRunner =
     Future<SearchResultSet> Function(
       String raw, {
+      int? bookId,
       SearchCancellationCheck? isCancelled,
     });
 
@@ -42,11 +43,17 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Timer? _debounce;
   int _searchGeneration = 0;
   SearchResultSet _result = SearchResultSet.empty;
+  SearchResultSet? _bookResult;
   String _resultQuery = '';
   int? _selectedBookId;
   bool _loading = false;
   bool _queryTooShort = false;
   String? _error;
+  String? _bookError;
+
+  bool get _queriesSelectedBook => _result.truncated && _selectedBookId != null;
+  SearchResultSet? get _visibleResult =>
+      _queriesSelectedBook ? _bookResult : _result;
 
   @override
   void initState() {
@@ -72,11 +79,13 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     if (empty || !supported) {
       setState(() {
         _result = SearchResultSet.empty;
+        _bookResult = null;
         _resultQuery = '';
         _selectedBookId = null;
         _loading = false;
         _queryTooShort = !empty;
         _error = null;
+        _bookError = null;
       });
       return;
     }
@@ -95,35 +104,80 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   bool _isCurrent(int generation) => mounted && generation == _searchGeneration;
 
-  Future<void> _runSearch(String text, int generation) async {
+  Future<void> _runSearch(String text, int generation, {int? bookId}) async {
     if (!_isCurrent(generation)) return;
 
     try {
       final result = await _search(
         text,
+        bookId: bookId,
         isCancelled: () => !_isCurrent(generation),
       );
       if (!_isCurrent(generation)) return;
       setState(() {
+        if (bookId != null) {
+          _bookResult = result;
+          return;
+        }
         _result = result;
+        _bookResult = null;
         _resultQuery = text;
         _selectedBookId = null;
         _loading = false;
+        _bookError = null;
       });
     } catch (e) {
       if (!_isCurrent(generation)) return;
       setState(() {
+        if (bookId != null) {
+          _bookError = '$e';
+          return;
+        }
         _result = SearchResultSet.empty;
+        _bookResult = null;
         _resultQuery = '';
         _selectedBookId = null;
         _loading = false;
         _error = '$e';
+        _bookError = null;
       });
+    }
+  }
+
+  void _selectBook(int? bookId, {bool retry = false}) {
+    if (_loading ||
+        _resultQuery.isEmpty ||
+        (!retry && bookId == _selectedBookId)) {
+      return;
+    }
+    final generation = ++_searchGeneration;
+    setState(() {
+      _selectedBookId = bookId;
+      _bookResult = null;
+      _bookError = null;
+    });
+    if (bookId != null && _result.truncated) {
+      unawaited(_runSearch(_resultQuery, generation, bookId: bookId));
+    }
+  }
+
+  void _retryVisibleSearch() {
+    if (_queriesSelectedBook) {
+      _selectBook(_selectedBookId, retry: true);
+    } else {
+      _onChanged(_controller.text);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final visibleResult = _loading ? null : _visibleResult;
+    final warnings = [
+      if (visibleResult != null && visibleResult.isIncomplete)
+        context.l10n.searchPartiallyUnavailable(visibleResult.issues.length),
+      if (visibleResult?.bookMatchesUnavailable ?? false)
+        context.l10n.searchBookMatchesUnavailable,
+    ];
     return Scaffold(
       appBar: AppBar(
         title: TextField(
@@ -150,7 +204,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       body: Column(
         children: [
           const ApplicationDataRecoveryNotice(),
-          if (!_loading && _error == null && _result.isIncomplete)
+          if (warnings.isNotEmpty)
             Material(
               key: const ValueKey('search-partial-warning'),
               color: Theme.of(context).colorScheme.errorContainer,
@@ -158,15 +212,9 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        context.l10n.searchPartiallyUnavailable(
-                          _result.issues.length,
-                        ),
-                      ),
-                    ),
+                    Expanded(child: Text(warnings.join('\n'))),
                     TextButton(
-                      onPressed: () => _onChanged(_controller.text),
+                      onPressed: _retryVisibleSearch,
                       child: Text(context.l10n.commonRetry),
                     ),
                   ],
@@ -216,29 +264,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ),
       );
     }
-    if (_result.hits.isEmpty) {
+    final facets = _result.bookMatches;
+    if (_result.hits.isEmpty && facets.isEmpty) {
       return Center(
         key: const ValueKey('search-no-results'),
         child: Text(context.l10n.noSearchResults),
       );
     }
 
-    final facets = _bookFacets(_result.hits);
-    final visibleHits = _selectedBookId == null
-        ? _result.hits
-        : _result.hits
-              .where((hit) => hit.bookId == _selectedBookId)
-              .toList(growable: false);
+    final result = _visibleResult;
+    final hits = result?.hits ?? const <SearchHit>[];
+    final localFilter = _selectedBookId != null && !_queriesSelectedBook;
+    final visibleHits = localFilter
+        ? hits.where((hit) => hit.bookId == _selectedBookId).toList()
+        : hits;
     return Column(
       key: ValueKey('search-results-${_result.hits.length}-$_resultQuery'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _ResultSummary(
-          visibleCount: visibleHits.length,
-          loadedCount: _result.hits.length,
-          filtered: _selectedBookId != null,
-          truncated: _result.truncated,
-        ),
+        if (result != null)
+          _ResultSummary(
+            visibleCount: visibleHits.length,
+            loadedCount: hits.length,
+            filtered: localFilter,
+            truncated: result.truncated,
+          ),
         if (facets.length > 1)
           SingleChildScrollView(
             key: const ValueKey('search-book-filters'),
@@ -252,59 +302,69 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             child: Row(
               children: [
                 FilterChip(
-                  label: Text(context.l10n.searchAllBooks(_result.hits.length)),
+                  label: Text(context.l10n.searchAllBooks),
                   selected: _selectedBookId == null,
-                  onSelected: (_) => setState(() => _selectedBookId = null),
+                  onSelected: (_) => _selectBook(null),
                 ),
                 for (final facet in facets) ...[
                   const SizedBox(width: AppSpacing.sm),
                   FilterChip(
-                    label: Text('${facet.title} (${facet.count})'),
+                    label: Text(
+                      context.l10n.searchBookChapterCount(
+                        facet.title,
+                        facet.chapterCount,
+                      ),
+                    ),
                     selected: _selectedBookId == facet.bookId,
-                    onSelected: (_) =>
-                        setState(() => _selectedBookId = facet.bookId),
+                    onSelected: (_) => _selectBook(facet.bookId),
                   ),
                 ],
               ],
             ),
           ),
-        Expanded(
-          child: ListView.separated(
-            key: ValueKey(
-              'search-result-list-${visibleHits.length}-$_selectedBookId',
-            ),
-            itemCount: visibleHits.length,
-            separatorBuilder: (_, _) => const Divider(height: 1),
-            itemBuilder: (_, i) =>
-                _HitTile(
-                      hit: visibleHits[i],
-                      onTap: () => _openHit(visibleHits[i]),
-                    )
-                    .animate(delay: (i < 8 ? 24 * i : 0).ms)
-                    .fadeIn(duration: AppMotion.fast)
-                    .slideY(begin: 0.04, end: 0, duration: AppMotion.fast),
-          ),
-        ),
+        Expanded(child: _buildHitList(result, visibleHits)),
       ],
     );
   }
 
-  List<_BookFacet> _bookFacets(List<SearchHit> hits) {
-    final counts = <int, _BookFacet>{};
-    for (final hit in hits) {
-      final current = counts[hit.bookId];
-      counts[hit.bookId] = _BookFacet(
-        bookId: hit.bookId,
-        title: hit.bookTitle,
-        count: (current?.count ?? 0) + 1,
+  Widget _buildHitList(SearchResultSet? result, List<SearchHit> hits) {
+    final bookError = _bookError;
+    if (bookError != null) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(context.l10n.searchFailed(bookError)),
+            TextButton(
+              onPressed: _retryVisibleSearch,
+              child: Text(context.l10n.commonRetry),
+            ),
+          ],
+        ),
       );
     }
-    return counts.values.toList(growable: false);
+    if (result == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (hits.isEmpty) {
+      return Center(child: Text(context.l10n.noSearchResults));
+    }
+    return ListView.separated(
+      key: ValueKey('search-result-list-${hits.length}-$_selectedBookId'),
+      itemCount: hits.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (_, i) =>
+          _HitTile(hit: hits[i], onTap: () => _openHit(hits[i], result))
+              .animate(delay: (i < 8 ? 24 * i : 0).ms)
+              .fadeIn(duration: AppMotion.fast)
+              .slideY(begin: 0.04, end: 0, duration: AppMotion.fast),
+    );
   }
 
-  void _openHit(SearchHit hit) {
+  void _openHit(SearchHit hit, SearchResultSet result) {
+    if (_loading || !identical(result, _visibleResult)) return;
     final bookHits =
-        _result.hits
+        result.hits
             .where((candidate) => candidate.bookId == hit.bookId)
             .toList()
           ..sort((a, b) {
@@ -384,18 +444,6 @@ class _ResultSummary extends StatelessWidget {
       ),
     );
   }
-}
-
-class _BookFacet {
-  final int bookId;
-  final String title;
-  final int count;
-
-  const _BookFacet({
-    required this.bookId,
-    required this.title,
-    required this.count,
-  });
 }
 
 class _HitTile extends StatelessWidget {

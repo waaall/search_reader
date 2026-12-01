@@ -289,6 +289,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get searchBookMatchesUnavailable => '未能加载全部命中书籍，筛选列表和章节统计可能不完整。';
+
+  @override
   String get searchEmptyHint => '输入关键词，跨书检索章节内容';
 
   @override
@@ -310,8 +313,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String searchAllBooks(int count) {
-    return '全部 ($count)';
+  String get searchAllBooks => '全部书籍';
+
+  @override
+  String searchBookChapterCount(String title, int count) {
+    return '$title · 命中 $count 章';
   }
 
   @override
