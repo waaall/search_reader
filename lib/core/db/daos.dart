@@ -422,6 +422,29 @@ class BookmarkDao {
 class SettingsDao {
   Database get _db => AppDatabase.instance.db;
 
+  // 一次读取默认样式和单本覆盖值，避免书架逐本查库。
+  Future<Map<String, String>> coverStyles() async {
+    final rows = await _db.query(
+      'settings',
+      where: 'key GLOB ?',
+      whereArgs: ['$coverSettingPrefix*'],
+    );
+    return {
+      for (final row in rows)
+        (row['key'] as String).substring(coverSettingPrefix.length):
+            row['value'] as String,
+    };
+  }
+
+  Future<void> setCoverStyle(int? bookId, String? value) async {
+    final key = '$coverSettingPrefix${bookId ?? 'default'}';
+    if (value == null) {
+      await _db.delete('settings', where: 'key = ?', whereArgs: [key]);
+    } else {
+      await set(key, value);
+    }
+  }
+
   Future<String?> get(String key) async {
     final rows = await _db.query(
       'settings',

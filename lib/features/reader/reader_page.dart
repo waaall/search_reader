@@ -1,6 +1,7 @@
 // 阅读页面：共用排版环境，按分片懒读取正文，并以实际字符布局保存和恢复位置。
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import 'reader_search_context.dart';
 import 'reader_text_layout.dart';
 import 'reader_text_position.dart';
 import 'segment_text_source.dart';
+import 'widgets/paper_turn.dart';
 import 'widgets/reader_drawer.dart';
 import 'widgets/reader_settings_sheet.dart';
 
@@ -292,6 +294,7 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
                   chapterTitle: state.currentChapter.title,
                   menuVisible: _menuVisible,
                   chapterBookmarkOffsets: chapterBookmarkOffsets,
+                  paperTurn: settings.paperTurn,
                   onCharOffsetChanged: reportOffset,
                   onTapCenter: tapCenter,
                   onPrevChapter: onPrevChapter,
@@ -705,6 +708,7 @@ class SegmentedPaginatedReaderView extends StatefulWidget {
   final bool menuVisible;
   // 当前章节内所有书签的字符偏移；用于判断"当前页是否含书签"
   final Set<int> chapterBookmarkOffsets;
+  final bool paperTurn;
   final void Function(int) onCharOffsetChanged;
   final VoidCallback onTapCenter;
   final VoidCallback? onPrevChapter;
@@ -735,6 +739,7 @@ class SegmentedPaginatedReaderView extends StatefulWidget {
     required this.chapterTitle,
     required this.menuVisible,
     required this.chapterBookmarkOffsets,
+    this.paperTurn = true,
     required this.onCharOffsetChanged,
     required this.onTapCenter,
     required this.onPrevChapter,
@@ -769,6 +774,8 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
   Object? _loadError;
   bool _loading = true;
   bool _movingForward = true;
+  ReaderPageSlice? _outgoing;
+  double _dragDistance = 0;
 
   @override
   void initState() {
@@ -815,6 +822,7 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
     _backPages.clear();
     _forwardPages.clear();
     _current = null;
+    _outgoing = null;
     _loadError = null;
     _loading = true;
     unawaited(_loadInitialPage(paginator, offset, generation));
@@ -882,7 +890,7 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
     setState(() {
       _loading = true;
       _loadError = null;
-      _movingForward = forward;
+      _outgoing = null;
     });
     try {
       final page = await load();
@@ -893,7 +901,11 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
         _forwardPages.add(previous);
       }
       _trimHistory(forward ? _backPages : _forwardPages);
+      final animate =
+          widget.paperTurn && !MediaQuery.disableAnimationsOf(context);
       setState(() {
+        _movingForward = forward;
+        _outgoing = animate ? previous : null;
         _current = page;
         _layoutAnchorOffset = page.startOffset;
         _loading = false;
@@ -909,108 +921,25 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
     }
   }
 
-  void _trimHistory(List<ReaderPageSlice> pages) {
-    const limit = ReaderRenderPolicy.defaultPageHistoryCount;
-    if (pages.length > limit) pages.removeRange(0, pages.length - limit);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    final current = _current;
-    final progress = current == null || _source.chapterCharCount == 0
+  Widget _page(ReaderPageSlice page) {
+    final progress = _source.chapterCharCount == 0
         ? 0.0
-        : (current.startOffset / _source.chapterCharCount).clamp(0.0, 1.0);
+        : (page.startOffset / _source.chapterCharCount).clamp(0.0, 1.0);
+    // 页脚与书签同正文一起裁剪，只有操作栏保留在翻页图层之上。
     return Stack(
+      fit: StackFit.expand,
       children: [
-        Positioned.fill(
-          child: AnimatedSwitcher(
-            duration: AppMotion.fast,
-            switchInCurve: AppMotion.easeOut,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: Offset(_movingForward ? 0.04 : -0.04, 0),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            ),
-            child: _loadError != null
-                ? Center(
-                    key: const ValueKey('page-error'),
-                    child: Text(
-                      context.l10n.openBookFailed(_loadError!),
-                      style: widget.textStyle,
-                    ),
-                  )
-                : current == null
-                ? const Center(
-                    key: ValueKey('page-loading'),
-                    child: CircularProgressIndicator(),
-                  )
-                : Padding(
-                    key: ValueKey(current.startOffset),
-                    padding: widget.padding,
-                    child: _ReaderText(
-                      text: current.text,
-                      chapterOffset: current.startOffset,
-                      style: widget.textStyle,
-                      background: widget.themeBg,
-                      foreground: widget.themeFg,
-                      searchQuery: widget.searchQuery,
-                      activeSearchOffset: widget.activeSearchOffset,
-                      activeSearchLength: widget.activeSearchLength,
-                    ),
-                  ),
-          ),
-        ),
-        // 透明手势层
-        // 菜单隐藏：左/中/右 三栏（上一页 / 切换菜单 / 下一页）
-        // 菜单显示：整层响应点击，收起菜单回到阅读
-        // 放在顶/底栏之前 → 顶/底栏 z 序更高，按钮点击优先命中，不会被手势层吞掉
-        Positioned.fill(
-          child: widget.menuVisible
-              ? GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: widget.onTapCenter,
-                )
-              : Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: () => unawaited(_goPrev()),
-                      ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: widget.onTapCenter,
-                      ),
-                    ),
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: () => unawaited(_goNext()),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        // 顶部章节标题：显示/隐藏时用滑入淡入，减少菜单突兀感
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: _ReaderTopBar(
-            visible: widget.menuVisible,
-            title: widget.chapterTitle,
+        Padding(
+          padding: widget.padding,
+          child: _ReaderText(
+            text: page.text,
+            chapterOffset: page.startOffset,
+            style: widget.textStyle,
             background: widget.themeBg,
             foreground: widget.themeFg,
-            onBack: () =>
-                widget.onBack(current?.startOffset ?? _layoutAnchorOffset),
+            searchQuery: widget.searchQuery,
+            activeSearchOffset: widget.activeSearchOffset,
+            activeSearchLength: widget.activeSearchLength,
           ),
         ),
         // 总页数未知时只显示章节进度，避免为页码预先布局整章。
@@ -1033,7 +962,7 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
               opacity: animation,
               child: ScaleTransition(scale: animation, child: child),
             ),
-            child: !widget.menuVisible && _currentPageHasBookmark(current)
+            child: !widget.menuVisible && _currentPageHasBookmark(page)
                 ? Icon(
                     Icons.bookmark,
                     key: const ValueKey('bookmark-visible'),
@@ -1045,6 +974,107 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
                     width: 20,
                     height: 20,
                   ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _trimHistory(List<ReaderPageSlice> pages) {
+    const limit = ReaderRenderPolicy.defaultPageHistoryCount;
+    if (pages.length > limit) pages.removeRange(0, pages.length - limit);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final current = _current;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _loadError != null
+              ? Center(
+                  key: const ValueKey('page-error'),
+                  child: Text(
+                    context.l10n.openBookFailed(_loadError!),
+                    style: widget.textStyle,
+                  ),
+                )
+              : current == null
+              ? const Center(
+                  key: ValueKey('page-loading'),
+                  child: CircularProgressIndicator(),
+                )
+              : _page(current),
+        ),
+        if (_outgoing case final previous?)
+          Positioned.fill(
+            child: PaperTurn(
+              key: ValueKey(previous.startOffset),
+              forward: _movingForward,
+              paper: widget.themeBg,
+              page: _page(previous),
+              onEnd: () => setState(() => _outgoing = null),
+            ),
+          ),
+        // 透明手势层
+        // 菜单隐藏：左/中/右 三栏（上一页 / 切换菜单 / 下一页）
+        // 菜单显示：整层响应点击，收起菜单回到阅读
+        // 放在顶/底栏之前 → 顶/底栏 z 序更高，按钮点击优先命中，不会被手势层吞掉
+        Positioned.fill(
+          child: widget.menuVisible
+              ? GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: widget.onTapCenter,
+                )
+              : GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  dragStartBehavior: DragStartBehavior.down,
+                  onHorizontalDragStart: (_) => _dragDistance = 0,
+                  onHorizontalDragUpdate: (details) =>
+                      _dragDistance += details.delta.dx,
+                  onHorizontalDragEnd: (details) {
+                    final speed = details.primaryVelocity ?? 0;
+                    if (_dragDistance.abs() < 36 && speed.abs() < 400) return;
+                    final distance = speed.abs() >= 400 ? speed : _dragDistance;
+                    unawaited(distance < 0 ? _goNext() : _goPrev());
+                  },
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () => unawaited(_goPrev()),
+                        ),
+                      ),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: widget.onTapCenter,
+                        ),
+                      ),
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () => unawaited(_goNext()),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+        // 顶部章节标题：显示/隐藏时用滑入淡入，减少菜单突兀感
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: _ReaderTopBar(
+            visible: widget.menuVisible,
+            title: widget.chapterTitle,
+            background: widget.themeBg,
+            foreground: widget.themeFg,
+            onBack: () =>
+                widget.onBack(current?.startOffset ?? _layoutAnchorOffset),
           ),
         ),
         // 底部菜单：保留固定位置，只让内容做淡入滑动，避免布局跳变

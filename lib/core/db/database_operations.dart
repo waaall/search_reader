@@ -1,6 +1,8 @@
 // 数据库复合操作：集中维护跨表删除规则，供 DAO 与启动恢复流程复用。
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+const coverSettingPrefix = 'library.cover.';
+
 Future<void> deleteBookRecords(Database db, int bookId) async {
   await db.transaction((txn) => deleteBookRecordsInTransaction(txn, bookId));
 }
@@ -23,5 +25,10 @@ Future<void> deleteBookRecordsInTransaction(
       whereArgs: [row['id']],
     );
   }
+  await txn.delete(
+    'settings',
+    where: 'key = ?',
+    whereArgs: ['$coverSettingPrefix$bookId'],
+  );
   await txn.delete('books', where: 'id = ?', whereArgs: [bookId]);
 }

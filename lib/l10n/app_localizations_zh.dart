@@ -106,6 +106,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsTitle => '设置';
 
   @override
+  String get defaultCoverStyle => '默认封面风格';
+
+  @override
+  String get changeCover => '更换封面';
+
+  @override
+  String get coverLandscape => '山水插画';
+
+  @override
+  String get coverModern => '现代简约';
+
+  @override
+  String get coverHardback => '写实精装';
+
+  @override
+  String get useLibraryCover => '跟随书架默认风格';
+
+  @override
+  String get coverSampleTitle => '远山';
+
+  @override
+  String get paperTurn => '仿真纸张翻页';
+
+  @override
+  String get settingSaveFailed => '设置保存失败，请重试。';
+
+  @override
   String get systemSettingsSection => '系统设置';
 
   @override

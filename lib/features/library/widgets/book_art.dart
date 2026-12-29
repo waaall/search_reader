@@ -2,12 +2,22 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../shared/l10n/app_l10n.dart';
+import '../../settings/cover_preferences.dart';
+import 'printed_cover.dart';
+
 // 书架没有封面文件。用书名稳定选色，让同一本书在重排后仍可辨认。
 class BookCover extends StatelessWidget {
-  const BookCover({super.key, required this.title, this.width = 54});
+  const BookCover({
+    super.key,
+    required this.title,
+    this.width = 54,
+    this.style = CoverStyle.landscape,
+  });
 
   final String title;
   final double width;
+  final CoverStyle style;
 
   static const _inks = [
     Color(0xff43588c),
@@ -22,6 +32,14 @@ class BookCover extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final index = title.runes.fold<int>(0, (hash, c) => (hash * 31 + c) % 997);
+    if (style != CoverStyle.landscape) {
+      return PrintedCover(
+        title: title,
+        width: width,
+        variant: index,
+        hardback: style == CoverStyle.hardback,
+      );
+    }
     final ink = _inks[index % _inks.length];
     return Container(
       width: width,
@@ -51,7 +69,8 @@ class BookCover extends StatelessWidget {
 }
 
 class EmptyShelfArt extends StatelessWidget {
-  const EmptyShelfArt({super.key});
+  const EmptyShelfArt({super.key, required this.style});
+  final CoverStyle style;
 
   @override
   Widget build(BuildContext context) {
@@ -69,17 +88,21 @@ class EmptyShelfArt extends StatelessWidget {
             offset: const Offset(-44, 7),
             child: Transform.rotate(
               angle: -.28,
-              child: const BookCover(title: '青山', width: 62),
+              child: BookCover(style: style, title: '青山', width: 62),
             ),
           ),
           Transform.translate(
             offset: const Offset(44, 7),
             child: Transform.rotate(
               angle: .28,
-              child: const BookCover(title: '朝霞', width: 62),
+              child: BookCover(style: style, title: '朝霞', width: 62),
             ),
           ),
-          const BookCover(title: '', width: 74),
+          BookCover(
+            style: style,
+            title: context.l10n.coverSampleTitle,
+            width: 74,
+          ),
         ],
       ),
     );
@@ -87,10 +110,49 @@ class EmptyShelfArt extends StatelessWidget {
 }
 
 class ReadingBannerArt extends StatelessWidget {
-  const ReadingBannerArt({super.key});
+  const ReadingBannerArt({super.key, required this.title, required this.style});
+  final String title;
+  final CoverStyle style;
 
   @override
   Widget build(BuildContext context) {
+    if (style != CoverStyle.landscape) {
+      final hardback = style == CoverStyle.hardback;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.centerLeft,
+            end: Alignment.bottomRight,
+            colors: hardback
+                ? const [
+                    Color(0xff302425),
+                    Color(0xff523730),
+                    Color(0xff936844),
+                  ]
+                : const [
+                    Color(0xff172f42),
+                    Color(0xff213f50),
+                    Color(0xff547983),
+                  ],
+          ),
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final width = math.min(
+              84.0,
+              math.min(box.maxWidth * .19, box.maxHeight * .51),
+            );
+            return Align(
+              alignment: const Alignment(.74, 0),
+              child: Transform.rotate(
+                angle: hardback ? -.10 : .12,
+                child: BookCover(title: title, width: width, style: style),
+              ),
+            );
+          },
+        ),
+      );
+    }
     return const DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(

@@ -10,10 +10,12 @@ A local fiction reader. The goal is to import txt / epub novels into the device 
 - Automatically detect common Chinese text encodings: UTF-8, UTF-16, GBK / GB18030.
 - Parse novels by chapter; if no chapter can be detected, the book remains one logical chapter while invisible bounded render segments are generated internally.
 - Resume the last book from the top of the library. Other books are sorted by reading or import time and displayed in two columns on wide screens. Covers are drawn locally from book titles.
+- Choose Landscape, Minimal, or Hardcover in Settings → Default cover style. Use a book’s menu → Change cover to override the default for that book or switch back to the library default.
 - Import books from the top right of the library and track progress or errors. Long-press a book or open its menu to select multiple books.
 - The reader limits line width on wide screens. The footer shows the chapter title and progress within that chapter. The library shows progress through the whole book.
 - Reader page supports two reading modes:
   - **Paginated mode**: computes only the current page with `TextPainter`, allowing a page to continue across internal render segments.
+    Tap either side or swipe horizontally to turn a page. In-chapter turns use a paper animation by default. Disable it in reading settings or enable reduced motion on your device.
   - **Scroll mode**: lazily builds nearby segments with slivers and saves progress after scrolling stops.
 - Reading settings: font size, line spacing, light / dark / sepia themes, and paginated / scroll modes.
 - Persist reading progress and restore the last position when reopening a book.

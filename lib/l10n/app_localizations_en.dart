@@ -111,6 +111,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTitle => 'Settings';
 
   @override
+  String get defaultCoverStyle => 'Default cover style';
+
+  @override
+  String get changeCover => 'Change cover';
+
+  @override
+  String get coverLandscape => 'Landscape';
+
+  @override
+  String get coverModern => 'Minimal';
+
+  @override
+  String get coverHardback => 'Hardcover';
+
+  @override
+  String get useLibraryCover => 'Use library default';
+
+  @override
+  String get coverSampleTitle => 'Hills';
+
+  @override
+  String get paperTurn => 'Paper page turn';
+
+  @override
+  String get settingSaveFailed =>
+      'Could not save this setting. Please try again.';
+
+  @override
   String get systemSettingsSection => 'System settings';
 
   @override

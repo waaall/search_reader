@@ -7,6 +7,8 @@ import 'package:search_reader/domain/reading_progress.dart';
 import 'package:search_reader/features/library/library_page.dart';
 import 'package:search_reader/features/library/library_provider.dart';
 import 'package:search_reader/features/settings/app_locale_provider.dart';
+import 'package:search_reader/features/settings/cover_preferences.dart';
+import 'package:search_reader/features/library/widgets/book_art.dart';
 import 'package:search_reader/features/settings/settings_page.dart';
 import 'package:search_reader/features/settings/settings_provider.dart';
 import 'package:search_reader/l10n/app_localizations.dart';
@@ -23,6 +25,21 @@ class _Library extends LibraryNotifier {
       2: BookProgressSummary(bookId: 2, currentChar: 36, totalChars: 100),
     },
   );
+}
+
+class _Covers extends CoverPreferencesNotifier {
+  @override
+  Future<CoverPreferences> build() async => const CoverPreferences();
+
+  @override
+  Future<void> setBook(int id, CoverStyle? style) async {
+    state = AsyncData(CoverPreferences(overrides: {id: ?style}));
+  }
+
+  @override
+  Future<void> setDefault(CoverStyle style) async {
+    state = AsyncData(CoverPreferences(defaultStyle: style));
+  }
 }
 
 class _Settings extends ReaderSettingsNotifier {
@@ -55,6 +72,7 @@ Widget _app(
 }) => ProviderScope(
   overrides: [
     libraryProvider.overrideWith(() => _Library(books)),
+    coverPreferencesProvider.overrideWith(_Covers.new),
     readerSettingsProvider.overrideWith(_Settings.new),
     appLocaleProvider.overrideWith(_Locale.new),
   ],
@@ -100,6 +118,54 @@ void main() {
     await tester.tap(find.byTooltip('退出多选'));
     await tester.pumpAndSettle();
     expect(find.text('继续阅读'), findsOneWidget);
+  });
+
+  testWidgets('单本封面可以独立更换并恢复默认，续读卡片同步使用书籍的风格', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        const LibraryPage(),
+        books: [_book(2, '山路', read: true), _book(1, '绿水')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> change(String style) async {
+      await tester.tap(find.byTooltip('详情').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('更换封面'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(style));
+      await tester.pumpAndSettle();
+    }
+
+    await change('写实精装');
+    expect(
+      tester.widget<ReadingBannerArt>(find.byType(ReadingBannerArt)).style,
+      CoverStyle.hardback,
+    );
+    expect(
+      tester.widget<BookCover>(find.byType(BookCover).last).style,
+      CoverStyle.landscape,
+    );
+    await change('跟随书架默认风格');
+    expect(
+      tester.widget<ReadingBannerArt>(find.byType(ReadingBannerArt)).style,
+      CoverStyle.landscape,
+    );
+  });
+
+  testWidgets('在设置页更换书架默认封面后返回立即生效', (tester) async {
+    await tester.pumpWidget(_app(const LibraryPage(), books: [_book(1, '绿水')]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('现代简约'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<BookCover>(find.byType(BookCover)).style,
+      CoverStyle.modern,
+    );
   });
 
   testWidgets('矮屏空书架可滚动至导入按钮', (tester) async {

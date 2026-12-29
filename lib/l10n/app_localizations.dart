@@ -260,6 +260,60 @@ abstract class AppLocalizations {
   /// **'Settings'**
   String get settingsTitle;
 
+  /// No description provided for @defaultCoverStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Default cover style'**
+  String get defaultCoverStyle;
+
+  /// No description provided for @changeCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Change cover'**
+  String get changeCover;
+
+  /// No description provided for @coverLandscape.
+  ///
+  /// In en, this message translates to:
+  /// **'Landscape'**
+  String get coverLandscape;
+
+  /// No description provided for @coverModern.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimal'**
+  String get coverModern;
+
+  /// No description provided for @coverHardback.
+  ///
+  /// In en, this message translates to:
+  /// **'Hardcover'**
+  String get coverHardback;
+
+  /// No description provided for @useLibraryCover.
+  ///
+  /// In en, this message translates to:
+  /// **'Use library default'**
+  String get useLibraryCover;
+
+  /// No description provided for @coverSampleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hills'**
+  String get coverSampleTitle;
+
+  /// No description provided for @paperTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper page turn'**
+  String get paperTurn;
+
+  /// No description provided for @settingSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save this setting. Please try again.'**
+  String get settingSaveFailed;
+
   /// No description provided for @systemSettingsSection.
   ///
   /// In en, this message translates to:

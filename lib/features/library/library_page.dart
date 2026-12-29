@@ -14,6 +14,8 @@ import '../bookmarks/all_bookmarks_page.dart';
 import '../reader/reader_page.dart';
 import '../recovery/application_data_recovery_notice.dart';
 import '../search/search_page.dart';
+import '../settings/cover_chooser.dart';
+import '../settings/cover_preferences.dart';
 import '../settings/settings_page.dart';
 import 'library_provider.dart';
 import 'library_batch.dart';
@@ -302,9 +304,12 @@ class _Body extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final books = state.books;
+    final covers =
+        ref.watch(coverPreferencesProvider).valueOrNull ??
+        const CoverPreferences();
     if (books.isEmpty) {
       return PageHint(
-        illustration: const EmptyShelfArt(),
+        illustration: EmptyShelfArt(style: covers.defaultStyle),
         title: context.l10n.emptyLibraryTitle,
         message: context.l10n.emptyLibraryHint,
         action: FilledButton.icon(
@@ -325,6 +330,7 @@ class _Body extends ConsumerWidget {
     Widget tile(Book book, {bool featured = false}) => _BookTile(
       book: book,
       featured: featured,
+      coverStyle: covers.forBook(book.id),
       progress: state.progressByBookId[book.id]?.fraction ?? 0,
       selectionMode: state.selectionMode,
       selected: state.selectedIds.contains(book.id),
@@ -409,6 +415,7 @@ class _BookTile extends ConsumerWidget {
   final Book book;
   final double progress;
   final bool featured;
+  final CoverStyle coverStyle;
   final bool selectionMode;
   final bool selected;
   final bool selectionLocked;
@@ -418,6 +425,7 @@ class _BookTile extends ConsumerWidget {
     required this.book,
     required this.progress,
     required this.featured,
+    required this.coverStyle,
     required this.selectionMode,
     required this.selected,
     required this.selectionLocked,
@@ -446,7 +454,10 @@ class _BookTile extends ConsumerWidget {
         ),
         child: Stack(
           children: [
-            if (banner) const Positioned.fill(child: ReadingBannerArt()),
+            if (banner)
+              Positioned.fill(
+                child: ReadingBannerArt(style: coverStyle, title: book.title),
+              ),
             Material(
               type: MaterialType.transparency,
               child: InkWell(
@@ -473,7 +484,7 @@ class _BookTile extends ConsumerWidget {
                   child: Row(
                     children: [
                       if (!banner) ...[
-                        BookCover(title: book.title),
+                        BookCover(title: book.title, style: coverStyle),
                         const SizedBox(width: 14),
                       ],
                       Expanded(
@@ -510,6 +521,10 @@ class _BookTile extends ConsumerWidget {
                       ),
                       itemBuilder: (_) => [
                         PopupMenuItem(
+                          value: 'cover',
+                          child: Text(context.l10n.changeCover),
+                        ),
+                        PopupMenuItem(
                           value: 'select',
                           child: Text(context.l10n.selectBooks),
                         ),
@@ -522,7 +537,9 @@ class _BookTile extends ConsumerWidget {
                         ),
                       ],
                       onSelected: (value) async {
-                        if (value == 'select') {
+                        if (value == 'cover') {
+                          await showBookCoverChooser(context, book);
+                        } else if (value == 'select') {
                           notifier.enterSelection(book.id);
                         } else if (await _confirmDelete(context, book.title) &&
                             context.mounted) {

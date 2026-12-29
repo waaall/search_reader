@@ -10,6 +10,7 @@ import '../../shared/theme/app_tokens.dart';
 import '../../shared/widgets/app_animated_switcher.dart';
 import '../../shared/widgets/app_page.dart';
 import 'app_locale_provider.dart';
+import 'cover_chooser.dart';
 import 'reader_settings_labels.dart';
 import 'settings_provider.dart';
 
@@ -104,6 +105,12 @@ class _SettingsBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _SettingsCard(
+                  icon: Icons.style_outlined,
+                  title: l10n.defaultCoverStyle,
+                  child: const CoverChooser(),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _SettingsCard(
                   icon: Icons.auto_stories_outlined,
                   title: l10n.readingSettingsSection,
                   child: Column(
@@ -151,6 +158,25 @@ class _SettingsBody extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
+                      if (settings.readingMode == ReadingMode.paginated)
+                        SwitchListTile.adaptive(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(l10n.paperTurn),
+                          value: settings.paperTurn,
+                          onChanged: (enabled) async {
+                            try {
+                              await settingsNotifier.updatePaperTurn(enabled);
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(l10n.settingSaveFailed),
+                                  ),
+                                );
+                              }
+                            }
+                          },
+                        ),
                       _Preview(settings: settings),
                     ],
                   ),

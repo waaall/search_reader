@@ -9,6 +9,7 @@ class _Keys {
   static const lineHeight = 'reader.line_height';
   static const theme = 'reader.theme';
   static const readingMode = 'reader.reading_mode';
+  static const paperTurn = 'reader.paper_turn';
 }
 
 // 阅读器设置：在数据库 settings 表中持久化
@@ -23,14 +24,27 @@ class ReaderSettingsNotifier extends AsyncNotifier<ReaderSettings> {
     final readingModeName = await _dao.get(_Keys.readingMode);
 
     return ReaderSettings(
-      fontSize: _parseEnum(FontSizeLevel.values, fontSizeName,
-          fallback: FontSizeLevel.medium),
-      lineHeight: _parseEnum(LineHeightLevel.values, lineHeightName,
-          fallback: LineHeightLevel.normal),
-      theme: _parseEnum(ReaderThemeMode.values, themeName,
-          fallback: ReaderThemeMode.light),
-      readingMode: _parseEnum(ReadingMode.values, readingModeName,
-          fallback: ReadingMode.paginated),
+      paperTurn: await _dao.get(_Keys.paperTurn) != 'false',
+      fontSize: _parseEnum(
+        FontSizeLevel.values,
+        fontSizeName,
+        fallback: FontSizeLevel.medium,
+      ),
+      lineHeight: _parseEnum(
+        LineHeightLevel.values,
+        lineHeightName,
+        fallback: LineHeightLevel.normal,
+      ),
+      theme: _parseEnum(
+        ReaderThemeMode.values,
+        themeName,
+        fallback: ReaderThemeMode.light,
+      ),
+      readingMode: _parseEnum(
+        ReadingMode.values,
+        readingModeName,
+        fallback: ReadingMode.paginated,
+      ),
     );
   }
 
@@ -54,9 +68,17 @@ class ReaderSettingsNotifier extends AsyncNotifier<ReaderSettings> {
     state = AsyncData(state.value!.copyWith(readingMode: mode));
   }
 
+  Future<void> updatePaperTurn(bool enabled) async {
+    await _dao.set(_Keys.paperTurn, enabled.toString());
+    state = AsyncData(state.requireValue.copyWith(paperTurn: enabled));
+  }
+
   // enum.name 反序列化（找不到时回退默认）
-  T _parseEnum<T extends Enum>(List<T> values, String? name,
-      {required T fallback}) {
+  T _parseEnum<T extends Enum>(
+    List<T> values,
+    String? name, {
+    required T fallback,
+  }) {
     if (name == null) return fallback;
     for (final v in values) {
       if (v.name == name) return v;
@@ -67,5 +89,5 @@ class ReaderSettingsNotifier extends AsyncNotifier<ReaderSettings> {
 
 final readerSettingsProvider =
     AsyncNotifierProvider<ReaderSettingsNotifier, ReaderSettings>(
-  ReaderSettingsNotifier.new,
-);
+      ReaderSettingsNotifier.new,
+    );
