@@ -9,7 +9,9 @@ A local fiction reader. The goal is to import txt / epub novels into the device 
 - Import local txt / epub files and copy them into the app sandbox.
 - Automatically detect common Chinese text encodings: UTF-8, UTF-16, GBK / GB18030.
 - Parse novels by chapter; if no chapter can be detected, the book remains one logical chapter while invisible bounded render segments are generated internally.
-- Sort the library by recent reading activity, with import progress and error prompts.
+- Resume the last book from the top of the library. Other books are sorted by reading or import time and displayed in two columns on wide screens. Covers are drawn locally from book titles.
+- Import books from the top right of the library and track progress or errors. Long-press a book or open its menu to select multiple books.
+- The reader limits line width on wide screens. The footer shows the chapter title and progress within that chapter. The library shows progress through the whole book.
 - Reader page supports two reading modes:
   - **Paginated mode**: computes only the current page with `TextPainter`, allowing a page to continue across internal render segments.
   - **Scroll mode**: lazily builds nearby segments with slivers and saves progress after scrolling stops.

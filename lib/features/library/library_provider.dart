@@ -242,6 +242,10 @@ class LibraryNotifier extends AsyncNotifier<LibraryState> {
     }
   }
 
+  void dismissError() {
+    state = AsyncData(_current.copyWith(clearError: true));
+  }
+
   void dismissDecodingWarnings() {
     final current = state.value;
     if (current == null) return;

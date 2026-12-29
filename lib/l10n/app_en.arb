@@ -117,6 +117,11 @@
   "readingModeScroll": "Scroll",
   "settingsPreviewText": "Moonlight lay like a thin frost over the eaves. She closed the book and listened to the wind moving through the bamboo, a sound that carried her back to Jiangnan years ago.",
   "libraryTitle": "Library",
+  "continueReading": "Continue reading",
+  "otherBooks": "Other books",
+  "allBooks": "All books",
+  "selectBooks": "Select books",
+  "emptyLibraryTitle": "Start your library",
   "loadLibraryFailed": "Failed to load library: {error}",
   "@loadLibraryFailed": {
     "placeholders": {
@@ -140,7 +145,7 @@
       "count": {"type": "int"}
     }
   },
-  "emptyLibraryHint": "Your library is empty. Tap the button below to import txt or epub files.",
+  "emptyLibraryHint": "Import local TXT or EPUB files to read offline.",
   "unread": "Unread",
   "lastReadAt": "Last read {time}",
   "@lastReadAt": {
@@ -209,8 +214,8 @@
       "error": {"type": "Object"}
     }
   },
-  "searchEmptyHint": "Enter keywords to search chapters across your library.",
-  "searchMinimumLength": "Enter at least 2 characters. Single-character searches are not supported by the current index.",
+  "searchEmptyHint": "Enter at least 2 characters to search across your books.",
+  "searchMinimumLength": "Enter at least 2 characters to search.",
   "searchResultCount": "{count} results",
   "@searchResultCount": {
     "placeholders": {"count": {"type": "int"}}

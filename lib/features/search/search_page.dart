@@ -2,7 +2,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/db/daos.dart';
@@ -11,6 +10,7 @@ import '../../shared/l10n/app_l10n.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/app_tokens.dart';
 import '../../shared/widgets/app_animated_switcher.dart';
+import '../../shared/widgets/app_page.dart';
 import '../reader/reader_page.dart';
 import '../reader/reader_search_context.dart';
 import '../recovery/application_data_recovery_notice.dart';
@@ -178,52 +178,76 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       if (visibleResult?.bookMatchesUnavailable ?? false)
         context.l10n.searchBookMatchesUnavailable,
     ];
-    return Scaffold(
+    final colors = Theme.of(context).colorScheme;
+    return AppPage(
       appBar: AppBar(
-        title: TextField(
-          controller: _controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: context.l10n.searchHint,
-            border: InputBorder.none,
-            suffixIcon: _controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: context.l10n.commonClear,
-                    icon: const Icon(Icons.clear),
-                    onPressed: () {
-                      _controller.clear();
-                      _onChanged('');
-                    },
-                  ),
+        toolbarHeight: 68,
+        titleSpacing: 0,
+        title: Padding(
+          padding: EdgeInsets.only(
+            left: Navigator.canPop(context) ? 0 : AppSpacing.md,
+            right: AppSpacing.md,
           ),
-          textInputAction: TextInputAction.search,
-          onChanged: _onChanged,
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: context.l10n.searchHint,
+              prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: colors.surface,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: colors.outlineVariant),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(16),
+                borderSide: BorderSide(color: colors.primary),
+              ),
+              suffixIcon: _controller.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: context.l10n.commonClear,
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _controller.clear();
+                        _onChanged('');
+                      },
+                    ),
+            ),
+            textInputAction: TextInputAction.search,
+            onChanged: _onChanged,
+          ),
         ),
       ),
-      body: Column(
-        children: [
-          const ApplicationDataRecoveryNotice(),
-          if (warnings.isNotEmpty)
-            Material(
-              key: const ValueKey('search-partial-warning'),
-              color: Theme.of(context).colorScheme.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: Row(
-                  children: [
-                    Expanded(child: Text(warnings.join('\n'))),
-                    TextButton(
-                      onPressed: _retryVisibleSearch,
-                      child: Text(context.l10n.commonRetry),
+      notices: [
+        const ApplicationDataRecoveryNotice(),
+        if (warnings.isNotEmpty)
+          Material(
+            key: const ValueKey('search-partial-warning'),
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      warnings.join('\n'),
+                      style: TextStyle(color: colors.onErrorContainer),
                     ),
-                  ],
-                ),
+                  ),
+                  TextButton(
+                    onPressed: _retryVisibleSearch,
+                    child: Text(context.l10n.commonRetry),
+                  ),
+                ],
               ),
             ),
-          Expanded(child: AppAnimatedSwitcher(child: _buildBody())),
-        ],
-      ),
+          ),
+      ],
+      body: AppAnimatedSwitcher(child: _buildBody()),
     );
   }
 
@@ -235,40 +259,31 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       );
     }
     if (_error != null) {
-      return Center(
+      return PageHint(
         key: const ValueKey('search-error'),
-        child: Text(context.l10n.searchFailed(_error!)),
-      );
-    }
-    if (_controller.text.trim().isEmpty) {
-      return Center(
-        key: const ValueKey('search-empty'),
-        child: Text(
-          context.l10n.searchEmptyHint,
-          style: const TextStyle(color: Colors.grey),
+        icon: Icons.error_outline,
+        message: context.l10n.searchFailed(_error!),
+        action: TextButton(
+          onPressed: _retryVisibleSearch,
+          child: Text(context.l10n.commonRetry),
         ),
       );
     }
-    if (_queryTooShort) {
-      return Center(
-        key: const ValueKey('search-too-short'),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Text(
-            context.l10n.searchMinimumLength,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+    if (_controller.text.trim().isEmpty || _queryTooShort) {
+      return PageHint(
+        key: ValueKey(_queryTooShort ? 'search-too-short' : 'search-empty'),
+        icon: Icons.manage_search_rounded,
+        message: _queryTooShort
+            ? context.l10n.searchMinimumLength
+            : context.l10n.searchEmptyHint,
       );
     }
     final facets = _result.bookMatches;
     if (_result.hits.isEmpty && facets.isEmpty) {
-      return Center(
+      return PageHint(
         key: const ValueKey('search-no-results'),
-        child: Text(context.l10n.noSearchResults),
+        icon: Icons.search_off_rounded,
+        message: context.l10n.noSearchResults,
       );
     }
 
@@ -278,86 +293,94 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     final visibleHits = localFilter
         ? hits.where((hit) => hit.bookId == _selectedBookId).toList()
         : hits;
-    return Column(
+    return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       key: ValueKey('search-results-${_result.hits.length}-$_resultQuery'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (result != null)
-          _ResultSummary(
-            visibleCount: visibleHits.length,
-            loadedCount: hits.length,
-            filtered: localFilter,
-            truncated: result.truncated,
-          ),
-        if (facets.length > 1)
-          SingleChildScrollView(
-            key: const ValueKey('search-book-filters'),
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              0,
-              AppSpacing.md,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                FilterChip(
-                  label: Text(context.l10n.searchAllBooks),
-                  selected: _selectedBookId == null,
-                  onSelected: (_) => _selectBook(null),
+      slivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (result != null)
+                _ResultSummary(
+                  visibleCount: visibleHits.length,
+                  loadedCount: hits.length,
+                  filtered: localFilter,
+                  truncated: result.truncated,
                 ),
-                for (final facet in facets) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  FilterChip(
-                    label: Text(
-                      context.l10n.searchBookChapterCount(
-                        facet.title,
-                        facet.chapterCount,
-                      ),
-                    ),
-                    selected: _selectedBookId == facet.bookId,
-                    onSelected: (_) => _selectBook(facet.bookId),
+              if (facets.length > 1)
+                SingleChildScrollView(
+                  key: const ValueKey('search-book-filters'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    0,
+                    AppSpacing.md,
+                    AppSpacing.sm,
                   ),
-                ],
-              ],
-            ),
+                  child: Row(
+                    children: [
+                      FilterChip(
+                        labelStyle: Theme.of(context).textTheme.labelLarge,
+                        label: Text(context.l10n.searchAllBooks),
+                        selected: _selectedBookId == null,
+                        onSelected: (_) => _selectBook(null),
+                      ),
+                      for (final facet in facets) ...[
+                        const SizedBox(width: AppSpacing.sm),
+                        FilterChip(
+                          labelStyle: Theme.of(context).textTheme.labelLarge,
+                          label: Text(
+                            context.l10n.searchBookChapterCount(
+                              facet.title,
+                              facet.chapterCount,
+                            ),
+                          ),
+                          selected: _selectedBookId == facet.bookId,
+                          onSelected: (_) => _selectBook(facet.bookId),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
           ),
-        Expanded(child: _buildHitList(result, visibleHits)),
+        ),
+        _buildHitList(result, visibleHits),
       ],
     );
   }
 
   Widget _buildHitList(SearchResultSet? result, List<SearchHit> hits) {
     final bookError = _bookError;
-    if (bookError != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(context.l10n.searchFailed(bookError)),
-            TextButton(
-              onPressed: _retryVisibleSearch,
-              child: Text(context.l10n.commonRetry),
-            ),
-          ],
-        ),
+    if (bookError != null || result == null || hits.isEmpty) {
+      return SliverFillRemaining(
+        child: bookError != null
+            ? PageHint(
+                icon: Icons.error_outline,
+                message: context.l10n.searchFailed(bookError),
+                action: TextButton(
+                  onPressed: _retryVisibleSearch,
+                  child: Text(context.l10n.commonRetry),
+                ),
+              )
+            : result == null
+            ? const Center(child: CircularProgressIndicator())
+            : PageHint(
+                icon: Icons.search_off_rounded,
+                message: context.l10n.noSearchResults,
+              ),
       );
     }
-    if (result == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (hits.isEmpty) {
-      return Center(child: Text(context.l10n.noSearchResults));
-    }
-    return ListView.separated(
-      key: ValueKey('search-result-list-${hits.length}-$_selectedBookId'),
-      itemCount: hits.length,
-      separatorBuilder: (_, _) => const Divider(height: 1),
-      itemBuilder: (_, i) =>
-          _HitTile(hit: hits[i], onTap: () => _openHit(hits[i], result))
-              .animate(delay: (i < 8 ? 24 * i : 0).ms)
-              .fadeIn(duration: AppMotion.fast)
-              .slideY(begin: 0.04, end: 0, duration: AppMotion.fast),
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      sliver: SliverList.separated(
+        key: ValueKey('search-result-list-${hits.length}-$_selectedBookId'),
+        itemCount: hits.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
+        itemBuilder: (_, i) =>
+            _HitTile(hit: hits[i], onTap: () => _openHit(hits[i], result)),
+      ),
     );
   }
 
@@ -420,18 +443,18 @@ class _ResultSummary extends StatelessWidget {
         AppSpacing.md,
         AppSpacing.sm,
       ),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
         children: [
-          Expanded(
-            child: Text(
-              filtered
-                  ? context.l10n.searchFilteredResultCount(
-                      visibleCount,
-                      loadedCount,
-                    )
-                  : context.l10n.searchResultCount(loadedCount),
-              style: Theme.of(context).textTheme.labelLarge,
-            ),
+          Text(
+            filtered
+                ? context.l10n.searchFilteredResultCount(
+                    visibleCount,
+                    loadedCount,
+                  )
+                : context.l10n.searchResultCount(loadedCount),
+            style: Theme.of(context).textTheme.labelLarge,
           ),
           if (truncated)
             Text(
@@ -454,14 +477,29 @@ class _HitTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      title: Text(
-        '${hit.bookTitle} · ${hit.chapterTitle}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        titleTextStyle: theme.textTheme.titleSmall?.copyWith(
+          color: theme.colorScheme.primary,
+          fontWeight: FontWeight.w700,
+        ),
+        subtitleTextStyle: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+        title: Text(
+          '${hit.bookTitle} · ${hit.chapterTitle}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: _SnippetText(snippet: hit.snippet),
+        ),
+        onTap: onTap,
       ),
-      subtitle: _SnippetText(snippet: hit.snippet),
-      onTap: onTap,
     );
   }
 }
@@ -472,16 +510,11 @@ class _SnippetText extends StatelessWidget {
 
   const _SnippetText({required this.snippet});
 
-  static const _highlightLight = Color(0xFF2F7D72);
-  static const _highlightDark = Color(0xFF6FB8AD);
-
   @override
   Widget build(BuildContext context) {
     final spans = <TextSpan>[];
     final regex = RegExp(r'<mark>(.*?)</mark>');
-    final highlightColor = Theme.of(context).brightness == Brightness.dark
-        ? _highlightDark
-        : _highlightLight;
+    final colors = Theme.of(context).colorScheme;
     var lastEnd = 0;
     for (final match in regex.allMatches(snippet)) {
       if (match.start > lastEnd) {
@@ -490,7 +523,11 @@ class _SnippetText extends StatelessWidget {
       spans.add(
         TextSpan(
           text: match.group(1),
-          style: TextStyle(color: highlightColor, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: colors.onPrimaryContainer,
+            backgroundColor: colors.primaryContainer,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       );
       lastEnd = match.end;

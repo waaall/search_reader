@@ -101,9 +101,6 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
   // 切换阅读模式、改字号等导致视图重建时用它保留当前位置；发生跳转后置空。
   int? _lastCharOffset;
 
-  // 内边距：上下留出顶部菜单与页码空间
-  static const _padding = EdgeInsets.fromLTRB(20, 48, 20, 32);
-
   @override
   void initState() {
     super.initState();
@@ -221,6 +218,17 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
                   .read(readerProvider(widget.bookId).notifier)
                   .readSegmentText(segmentIndex);
 
+              // 两种模式使用相同的行宽。手势区域仍覆盖整屏，桌面端两侧也能翻页。
+              final margin = ((constraints.maxWidth - 760) / 2).clamp(
+                20.0,
+                double.infinity,
+              );
+              final padding = EdgeInsets.fromLTRB(
+                margin,
+                searchContext == null ? 32 : 60,
+                margin,
+                38,
+              );
               late final Widget readerView;
               // 滚动模式：无需分页计算
               if (settings.readingMode == ReadingMode.scroll) {
@@ -233,7 +241,7 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
                   initialSegmentIndex: effectiveSegmentIndex,
                   initialSegmentText: effectiveSegmentText,
                   loadSegment: loadSegment,
-                  padding: _padding,
+                  padding: padding,
                   textStyle: textStyle,
                   themeBg: settings.theme.background,
                   themeFg: settings.theme.foreground,
@@ -263,8 +271,8 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
                 );
               } else {
                 // 翻页模式：按页探测有限文本窗口，不再同步分页整个章节。
-                final contentWidth = constraints.maxWidth - _padding.horizontal;
-                final contentHeight = constraints.maxHeight - _padding.vertical;
+                final contentWidth = constraints.maxWidth - padding.horizontal;
+                final contentHeight = constraints.maxHeight - padding.vertical;
                 readerView = SegmentedPaginatedReaderView(
                   key: ValueKey(
                     'p-${state.book.id}-${state.currentChapterIndex}-${state.jumpToken}-${settings.fontSize.name}-${settings.lineHeight.name}-${constraints.maxWidth.toInt()}x${constraints.maxHeight.toInt()}',
@@ -277,7 +285,7 @@ class _ReaderShellState extends ConsumerState<_ReaderShell> {
                   loadSegment: loadSegment,
                   contentWidth: contentWidth,
                   contentHeight: contentHeight,
-                  padding: _padding,
+                  padding: padding,
                   textStyle: textStyle,
                   themeBg: settings.theme.background,
                   themeFg: settings.theme.foreground,
@@ -1006,19 +1014,11 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
           ),
         ),
         // 总页数未知时只显示章节进度，避免为页码预先布局整章。
-        Positioned(
-          bottom: 8,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: Text(
-              '${(progress * 100).toStringAsFixed(0)}%',
-              style: TextStyle(
-                color: widget.themeFg.withValues(alpha: 0.5),
-                fontSize: 12,
-              ),
-            ),
-          ),
+        _ChapterFooter(
+          title: widget.chapterTitle,
+          progress: progress,
+          foreground: widget.themeFg,
+          padding: widget.padding,
         ),
         // 右上角书签标记：仅当前页范围内含书签时显示
         // 菜单显示时让位给顶部栏，避免重叠
@@ -1127,6 +1127,9 @@ class _ReaderTopBar extends StatelessWidget {
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: MaterialLocalizations.of(
+                      context,
+                    ).backButtonTooltip,
                     color: foreground,
                     icon: const Icon(Icons.arrow_back),
                     onPressed: onBack,
@@ -1145,6 +1148,51 @@ class _ReaderTopBar extends StatelessWidget {
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// 章节信息与进度共用独立页脚，不盖住滚动的正文，也不拦截翻页手势。
+class _ChapterFooter extends StatelessWidget {
+  const _ChapterFooter({
+    required this.title,
+    required this.progress,
+    required this.foreground,
+    required this.padding,
+  });
+  final String title;
+  final double progress;
+  final Color foreground;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      bottom: 0,
+      left: padding.left,
+      right: padding.right,
+      height: padding.bottom,
+      child: IgnorePointer(
+        child: DefaultTextStyle(
+          style: Theme.of(context).textTheme.bodySmall!.copyWith(
+            color: foreground.withValues(alpha: .64),
+            fontSize: 12,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 16),
+              Text('${(progress * 100).toStringAsFixed(0)}%'),
+            ],
           ),
         ),
       ),
@@ -1297,32 +1345,35 @@ class _ReaderMenuButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: foreground,
-        padding: const EdgeInsets.symmetric(
-          vertical: AppSpacing.sm - 2,
-          horizontal: AppSpacing.xs,
-        ),
-        minimumSize: Size.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 21),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: foreground, fontSize: 11),
+    return Tooltip(
+      message: label,
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: foreground,
+          padding: const EdgeInsets.symmetric(
+            vertical: AppSpacing.sm - 2,
+            horizontal: AppSpacing.xs,
           ),
-        ],
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 21),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: foreground, fontSize: 12),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1663,6 +1714,9 @@ class _ScrollViewState extends State<SegmentedScrollReaderView> {
       children: [
         // center 让任意目标分片都能作为初始位置，前后列表仍保持连续滚动和懒构建。
         Positioned.fill(
+          // 搜索定位以滚动视口的顶部为准，预留工具栏高度，避免遮住命中行。
+          top: widget.searchQuery == null ? 0 : 56,
+          bottom: widget.padding.bottom,
           child: SizedBox(
             key: _viewportKey,
             child: NotificationListener<ScrollNotification>(
@@ -1720,21 +1774,13 @@ class _ScrollViewState extends State<SegmentedScrollReaderView> {
           ),
         ),
         // 底部阅读进度百分比：仅此小部件随滚动刷新
-        Positioned(
-          bottom: 8,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: ValueListenableBuilder<double>(
-              valueListenable: _progress,
-              builder: (_, progress, _) => Text(
-                '${(progress * 100).toStringAsFixed(0)}%',
-                style: TextStyle(
-                  color: widget.themeFg.withValues(alpha: 0.5),
-                  fontSize: 12,
-                ),
-              ),
-            ),
+        ValueListenableBuilder<double>(
+          valueListenable: _progress,
+          builder: (_, progress, _) => _ChapterFooter(
+            title: widget.chapterTitle,
+            progress: progress,
+            foreground: widget.themeFg,
+            padding: widget.padding,
           ),
         ),
         // 底部菜单：保留固定位置，只让内容做淡入滑动，避免布局跳变

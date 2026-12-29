@@ -184,6 +184,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryTitle => 'Library';
 
   @override
+  String get continueReading => 'Continue reading';
+
+  @override
+  String get otherBooks => 'Other books';
+
+  @override
+  String get allBooks => 'All books';
+
+  @override
+  String get selectBooks => 'Select books';
+
+  @override
+  String get emptyLibraryTitle => 'Start your library';
+
+  @override
   String loadLibraryFailed(Object error) {
     return 'Failed to load library: $error';
   }
@@ -228,7 +243,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get emptyLibraryHint =>
-      'Your library is empty. Tap the button below to import txt or epub files.';
+      'Import local TXT or EPUB files to read offline.';
 
   @override
   String get unread => 'Unread';
@@ -313,11 +328,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get searchEmptyHint =>
-      'Enter keywords to search chapters across your library.';
+      'Enter at least 2 characters to search across your books.';
 
   @override
-  String get searchMinimumLength =>
-      'Enter at least 2 characters. Single-character searches are not supported by the current index.';
+  String get searchMinimumLength => 'Enter at least 2 characters to search.';
 
   @override
   String searchResultCount(int count) {

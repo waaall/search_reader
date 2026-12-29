@@ -1,6 +1,5 @@
 // 书架页面：导入结果、恢复状态和编码告警分开展示，避免局部异常阻断正常阅读。
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/db/application_data_recovery_provider.dart';
@@ -10,6 +9,7 @@ import '../../shared/l10n/app_l10n.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/app_tokens.dart';
 import '../../shared/widgets/app_animated_switcher.dart';
+import '../../shared/widgets/app_page.dart';
 import '../bookmarks/all_bookmarks_page.dart';
 import '../reader/reader_page.dart';
 import '../recovery/application_data_recovery_notice.dart';
@@ -17,6 +17,7 @@ import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 import 'library_provider.dart';
 import 'library_batch.dart';
+import 'widgets/book_art.dart';
 import 'widgets/library_batch_notice.dart';
 import 'import_warnings_notice.dart';
 
@@ -35,8 +36,7 @@ class LibraryPage extends ConsumerWidget {
         .watch(applicationDataRecoveryProvider)
         .isRunning;
     final asyncState = ref.watch(libraryProvider);
-    // 用 maybeWhen 取出当前状态，只为决定 AppBar / FAB / 返回键行为
-    final state = asyncState.value;
+    final state = asyncState.valueOrNull;
     final mutationsDisabled = recoveryRunning || (state?.busy ?? true);
     final selectionLocked =
         state?.busy == true && state?.batch?.kind == LibraryBatchKind.deleting;
@@ -52,106 +52,157 @@ class LibraryPage extends ConsumerWidget {
           ref.read(libraryProvider.notifier).exitSelection();
         }
       },
-      child: Scaffold(
+      child: AppPage(
+        maxWidth: 1060,
         appBar: selectionMode
             ? _SelectionAppBar(
                 selectedCount: selectedCount,
                 selectionLocked: selectionLocked,
                 mutationsDisabled: mutationsDisabled,
               )
-            : _NormalAppBar(),
-        body: Column(
-          children: [
-            const ApplicationDataRecoveryNotice(),
-            ImportWarningsNotice(
-              bookTitles: state?.decodingWarningTitles ?? const [],
-              onDismiss: () =>
-                  ref.read(libraryProvider.notifier).dismissDecodingWarnings(),
-            ),
-            if (state != null)
-              LibraryBatchNotice(
-                state: state,
-                onDismiss: ref.read(libraryProvider.notifier).dismissBatch,
-                onRetry: mutationsDisabled
-                    ? null
-                    : ref.read(libraryProvider.notifier).retryRefresh,
+            : _NormalAppBar(
+                hasBooks: hasBooks,
+                mutationsDisabled: mutationsDisabled,
               ),
-            Expanded(
-              child: AppAnimatedSwitcher(
-                child: asyncState.when(
-                  loading: () => const Center(
-                    key: ValueKey('library-loading'),
-                    child: CircularProgressIndicator(),
-                  ),
-                  error: (e, _) => Center(
-                    key: const ValueKey('library-error'),
-                    child: Text(context.l10n.loadLibraryFailed(e)),
-                  ),
-                  data: (state) => _Body(
-                    key: const ValueKey('library-content'),
-                    state: state,
-                    mutationsDisabled: mutationsDisabled,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-        floatingActionButton: AnimatedSwitcher(
-          duration: AppMotion.fast,
-          switchInCurve: AppMotion.easeOut,
-          switchOutCurve: AppMotion.easeInOut,
-          transitionBuilder: (child, animation) => FadeTransition(
-            opacity: animation,
-            child: ScaleTransition(scale: animation, child: child),
+        notices: [
+          const ApplicationDataRecoveryNotice(),
+          ImportWarningsNotice(
+            bookTitles: state?.decodingWarningTitles ?? const [],
+            onDismiss: () =>
+                ref.read(libraryProvider.notifier).dismissDecodingWarnings(),
           ),
-          child: selectionMode || !hasBooks
-              ? const SizedBox.shrink(key: ValueKey('import-fab-hidden'))
-              : FloatingActionButton.extended(
-                  key: const ValueKey('import-fab'),
-                  icon: const Icon(Icons.add),
-                  label: Text(context.l10n.importBooks),
-                  onPressed: mutationsDisabled
-                      ? null
-                      : () =>
-                            ref.read(libraryProvider.notifier).pickAndImport(),
+          if (state != null)
+            LibraryBatchNotice(
+              state: state,
+              onDismiss: ref.read(libraryProvider.notifier).dismissBatch,
+              onRetry: mutationsDisabled
+                  ? null
+                  : ref.read(libraryProvider.notifier).retryRefresh,
+            ),
+          if (state?.error != null)
+            Material(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: ListTile(
+                textColor: Theme.of(context).colorScheme.onErrorContainer,
+                title: Text(AppFormatters.libraryError(context, state!.error!)),
+                trailing: CloseButton(
+                  onPressed: ref.read(libraryProvider.notifier).dismissError,
                 ),
+              ),
+            ),
+        ],
+        body: AppAnimatedSwitcher(
+          child: asyncState.when(
+            loading: () => const Center(
+              key: ValueKey('library-loading'),
+              child: CircularProgressIndicator(),
+            ),
+            error: (e, _) => PageHint(
+              key: const ValueKey('library-error'),
+              icon: Icons.error_outline,
+              message: context.l10n.loadLibraryFailed(e),
+              action: TextButton(
+                onPressed: () => ref.invalidate(libraryProvider),
+                child: Text(context.l10n.commonRetry),
+              ),
+            ),
+            data: (state) => _Body(
+              key: const ValueKey('library-content'),
+              state: state,
+              mutationsDisabled: mutationsDisabled,
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-// 普通模式 AppBar：搜索 + 书签 + 设置
-class _NormalAppBar extends StatelessWidget implements PreferredSizeWidget {
+// 普通模式 AppBar：固定导入入口，不遮挡书籍列表。
+class _NormalAppBar extends ConsumerWidget implements PreferredSizeWidget {
+  const _NormalAppBar({
+    required this.hasBooks,
+    required this.mutationsDisabled,
+  });
+  final bool hasBooks;
+  final bool mutationsDisabled;
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(64);
 
   @override
-  Widget build(BuildContext context) {
-    return AppBar(
-      title: Text(context.l10n.libraryTitle),
-      actions: [
-        IconButton(
-          tooltip: context.l10n.commonSearch,
-          icon: const Icon(Icons.search),
-          onPressed: () =>
-              Navigator.of(context).push(appRoute((_) => const SearchPage())),
-        ),
-        IconButton(
-          tooltip: context.l10n.bookmarksTitle,
-          icon: const Icon(Icons.bookmark_outline),
-          onPressed: () => Navigator.of(
-            context,
-          ).push(appRoute((_) => const AllBookmarksPage())),
-        ),
-        IconButton(
-          tooltip: context.l10n.commonSettings,
-          icon: const Icon(Icons.settings),
-          onPressed: () =>
-              Navigator.of(context).push(appRoute((_) => const SettingsPage())),
-        ),
-      ],
+  Widget build(BuildContext context, WidgetRef ref) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final importBooks = mutationsDisabled
+            ? null
+            : ref.read(libraryProvider.notifier).pickAndImport;
+        return AppBar(
+          toolbarHeight: 64,
+          title: Row(
+            children: [
+              if (width >= 360) ...[
+                Icon(
+                  Icons.auto_stories_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                  size: 27,
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(context.l10n.libraryTitle),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            IconButton(
+              tooltip: context.l10n.commonSearch,
+              icon: const Icon(Icons.search),
+              onPressed: () =>
+                  _openAndRefresh(context, ref, const SearchPage()),
+            ),
+            IconButton(
+              tooltip: context.l10n.bookmarksTitle,
+              icon: const Icon(Icons.bookmark_outline),
+              onPressed: () =>
+                  _openAndRefresh(context, ref, const AllBookmarksPage()),
+            ),
+            IconButton(
+              tooltip: context.l10n.commonSettings,
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(
+                context,
+              ).push(appRoute((_) => const SettingsPage())),
+            ),
+            if (hasBooks)
+              Padding(
+                padding: const EdgeInsets.only(left: 4, right: 12),
+                child: width >= 600
+                    ? FilledButton.icon(
+                        onPressed: importBooks,
+                        icon: const Icon(Icons.add),
+                        label: Text(context.l10n.importBooks),
+                      )
+                    : IconButton.filled(
+                        tooltip: context.l10n.importBooks,
+                        onPressed: importBooks,
+                        icon: Icon(
+                          Icons.add,
+                          color: mutationsDisabled
+                              ? null
+                              : Theme.of(context).colorScheme.onPrimary,
+                        ),
+                      ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -226,6 +277,18 @@ class _SelectionAppBar extends ConsumerWidget implements PreferredSizeWidget {
   }
 }
 
+// 通过搜索与书签进入阅读后，返回书架时也要同步最新进度。
+Future<void> _openAndRefresh(
+  BuildContext context,
+  WidgetRef ref,
+  Widget page,
+) async {
+  await Navigator.of(context).push(appRoute((_) => page));
+  if (context.mounted && ref.read(libraryProvider).valueOrNull?.busy == false) {
+    await ref.read(libraryProvider.notifier).refresh();
+  }
+}
+
 class _Body extends ConsumerWidget {
   final LibraryState state;
   final bool mutationsDisabled;
@@ -238,132 +301,106 @@ class _Body extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Stack(
-      children: [
-        if (state.books.isEmpty)
-          _EmptyHint(
-            onImport: mutationsDisabled
-                ? null
-                : () => ref.read(libraryProvider.notifier).pickAndImport(),
-          )
-        else
-          ListView.separated(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.md,
-              96,
-            ),
-            itemCount: state.books.length,
-            separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
-            itemBuilder: (context, i) {
-              final book = state.books[i];
-              return _BookTile(
-                    book: book,
-                    progress: state.progressByBookId[book.id]?.fraction ?? 0,
-                    selectionMode: state.selectionMode,
-                    selected: state.selectedIds.contains(book.id),
-                    selectionLocked:
-                        state.busy &&
-                        state.batch?.kind == LibraryBatchKind.deleting,
-                    mutationsDisabled: mutationsDisabled,
-                  )
-                  // 列表项依次淡入上滑；仅前若干项错峰，避免滚到远处时延迟过长
-                  .animate(delay: (i < 8 ? 40 * i : 0).ms)
-                  .fadeIn(duration: AppMotion.normal)
-                  .slideY(
-                    begin: 0.08,
-                    end: 0,
-                    duration: AppMotion.normal,
-                    curve: Curves.easeOut,
-                  );
-            },
-          ),
-        if (state.error != null)
-          Positioned(
-            left: AppSpacing.md,
-            right: AppSpacing.md,
-            top: AppSpacing.md,
-            child:
-                Material(
-                      color: Colors.red.shade100,
-                      borderRadius: BorderRadius.circular(AppRadius.sm),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            // 背景固定浅红 → 图标和文字都用深红，保证深/浅主题下对比度一致
-                            Icon(
-                              Icons.error_outline,
-                              color: Colors.red.shade900,
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            Expanded(
-                              child: Text(
-                                AppFormatters.libraryError(
-                                  context,
-                                  state.error!,
-                                ),
-                                style: TextStyle(color: Colors.red.shade900),
+    final books = state.books;
+    if (books.isEmpty) {
+      return PageHint(
+        illustration: const EmptyShelfArt(),
+        title: context.l10n.emptyLibraryTitle,
+        message: context.l10n.emptyLibraryHint,
+        action: FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          onPressed: mutationsDisabled
+              ? null
+              : ref.read(libraryProvider.notifier).pickAndImport,
+          icon: const Icon(Icons.add),
+          label: Text(context.l10n.importFirstBook),
+        ),
+      );
+    }
+
+    // DAO 按上次阅读或导入时间降序排列，新导入的未读书可能在续读书之前。
+    final recent = books.indexWhere((b) => b.lastReadAt != null);
+    final remaining = books.length - (recent >= 0 ? 1 : 0);
+    final theme = Theme.of(context);
+    Widget tile(Book book, {bool featured = false}) => _BookTile(
+      book: book,
+      featured: featured,
+      progress: state.progressByBookId[book.id]?.fraction ?? 0,
+      selectionMode: state.selectionMode,
+      selected: state.selectedIds.contains(book.id),
+      selectionLocked:
+          state.busy && state.batch?.kind == LibraryBatchKind.deleting,
+      mutationsDisabled: mutationsDisabled,
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 760 ? 2 : 1;
+        final inset = columns == 2 ? AppSpacing.lg : AppSpacing.md;
+        return ListView.builder(
+          padding: EdgeInsets.fromLTRB(inset, 8, inset, 16),
+          itemCount: 1 + (remaining / columns).ceil(),
+          itemBuilder: (context, row) {
+            if (row == 0) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (recent >= 0) ...[
+                    tile(books[recent], featured: true),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                  if (remaining > 0)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              recent < 0
+                                  ? context.l10n.allBooks
+                                  : context.l10n.otherBooks,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                    )
-                    .animate()
-                    .fadeIn(duration: AppMotion.fast)
-                    .slideY(
-                      begin: -0.5,
-                      end: 0,
-                      duration: AppMotion.fast,
-                      curve: Curves.easeOut,
-                    ),
-          ),
-      ],
-    );
-  }
-}
-
-class _EmptyHint extends StatelessWidget {
-  final VoidCallback? onImport;
-
-  const _EmptyHint({required this.onImport});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child:
-          Padding(
-                padding: const EdgeInsets.all(AppSpacing.xl),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.menu_book_outlined,
-                      size: 80,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      context.l10n.emptyLibraryHint,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '$remaining',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.lg),
-                    FilledButton.icon(
-                      onPressed: onImport,
-                      icon: const Icon(Icons.add),
-                      label: Text(context.l10n.importFirstBook),
-                    ),
+                ],
+              );
+            }
+            Widget cell(int index) {
+              if (index >= remaining) return const SizedBox.shrink();
+              return tile(
+                books[recent >= 0 && index >= recent ? index + 1 : index],
+              );
+            }
+
+            final first = (row - 1) * columns;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: cell(first)),
+                  if (columns == 2) ...[
+                    const SizedBox(width: 12),
+                    Expanded(child: cell(first + 1)),
                   ],
-                ),
-              )
-              .animate()
-              .fadeIn(duration: AppMotion.normal)
-              .slideY(begin: 0.1, end: 0, duration: AppMotion.normal),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -371,6 +408,7 @@ class _EmptyHint extends StatelessWidget {
 class _BookTile extends ConsumerWidget {
   final Book book;
   final double progress;
+  final bool featured;
   final bool selectionMode;
   final bool selected;
   final bool selectionLocked;
@@ -379,6 +417,7 @@ class _BookTile extends ConsumerWidget {
   const _BookTile({
     required this.book,
     required this.progress,
+    required this.featured,
     required this.selectionMode,
     required this.selected,
     required this.selectionLocked,
@@ -388,190 +427,111 @@ class _BookTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notifier = ref.read(libraryProvider.notifier);
-    final colorScheme = Theme.of(context).colorScheme;
-    final background = selected
-        ? colorScheme.primaryContainer.withValues(alpha: 0.72)
-        : colorScheme.surface;
-    final borderColor = selected
-        ? colorScheme.primary.withValues(alpha: 0.5)
-        : colorScheme.outlineVariant;
-    final progressValue = progress.clamp(0.0, 1.0);
-    final progressLabel = AppFormatters.readingProgress(context, progressValue);
-    final lastReadLabel = book.lastReadAt == null
-        ? context.l10n.unread
-        : context.l10n.lastReadAt(
-            AppFormatters.relativeTime(context, book.lastReadAt!),
-          );
-
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final banner = featured && !selectionMode;
     return Semantics(
       button: true,
       selected: selected,
-      child: AnimatedContainer(
-        duration: AppMotion.fast,
-        curve: AppMotion.easeOut,
+      child: Material(
+        color: selected ? colors.primaryContainer : colors.surface,
         clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: borderColor),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: banner
+              ? BorderSide.none
+              : BorderSide(
+                  color: selected ? colors.primary : colors.outlineVariant,
+                ),
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            onTap: selectionLocked
-                ? null
-                : () async {
-                    if (selectionMode) {
-                      notifier.toggleSelect(book.id);
-                    } else {
-                      await Navigator.of(
-                        context,
-                      ).push(appRoute((_) => ReaderPage(bookId: book.id)));
-                      // 阅读页返回后再刷新书架，确保最新进度和最后阅读时间立即可见。
-                      if (context.mounted &&
-                          ref.read(libraryProvider).value?.busy != true) {
-                        await notifier.refresh();
-                      }
-                    }
-                  },
-            // 长按进入多选模式（普通模式下）；已在多选模式则忽略
-            onLongPress: mutationsDisabled || selectionMode
-                ? null
-                : () => notifier.enterSelection(book.id),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 多选模式下用 Checkbox 替代图标，直观显示选中态。
-                  SizedBox(
-                    width: 44,
-                    height: 44,
-                    child: Center(
-                      child: AnimatedSwitcher(
-                        duration: AppMotion.fast,
-                        switchInCurve: AppMotion.easeOut,
-                        switchOutCurve: AppMotion.easeInOut,
-                        transitionBuilder: (child, animation) => FadeTransition(
-                          opacity: animation,
-                          child: ScaleTransition(
-                            scale: animation,
-                            child: child,
-                          ),
-                        ),
-                        child: selectionMode
-                            ? Checkbox(
-                                key: const ValueKey('book-checkbox'),
-                                value: selected,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: selectionLocked
-                                    ? null
-                                    : (_) => notifier.toggleSelect(book.id),
-                              )
-                            : DecoratedBox(
-                                key: const ValueKey('book-icon'),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.surfaceContainer,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadius.sm,
-                                  ),
-                                  border: Border.all(
-                                    color: colorScheme.outlineVariant,
-                                  ),
-                                ),
-                                child: SizedBox.expand(
-                                  child: Icon(
-                                    Icons.menu_book_outlined,
-                                    color: colorScheme.primary,
-                                    size: 24,
-                                  ),
-                                ),
-                              ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          book.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                        const SizedBox(height: AppSpacing.sm + 2),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: LinearProgressIndicator(
-                                value: progressValue,
-                                minHeight: 5,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadius.sm,
-                                ),
-                                color: colorScheme.primary,
-                                backgroundColor:
-                                    colorScheme.surfaceContainerHigh,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            SizedBox(
-                              width: 44,
-                              child: Text(
-                                progressLabel,
-                                textAlign: TextAlign.end,
-                                style: Theme.of(context).textTheme.labelMedium
-                                    ?.copyWith(
-                                      color: colorScheme.primary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          '$lastReadLabel  ·  '
-                          '${AppFormatters.characterCount(context, book.totalChars)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colorScheme.onSurfaceVariant),
-                        ),
+        child: Stack(
+          children: [
+            if (banner) const Positioned.fill(child: ReadingBannerArt()),
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: selectionLocked
+                    ? null
+                    : () {
+                        if (selectionMode) {
+                          notifier.toggleSelect(book.id);
+                        } else {
+                          _openAndRefresh(
+                            context,
+                            ref,
+                            ReaderPage(bookId: book.id),
+                          );
+                        }
+                      },
+                onLongPress: mutationsDisabled || selectionMode
+                    ? null
+                    : () => notifier.enterSelection(book.id),
+                child: Padding(
+                  padding: banner
+                      ? const EdgeInsets.fromLTRB(20, 20, 0, 20)
+                      : const EdgeInsets.fromLTRB(14, 14, 0, 14),
+                  child: Row(
+                    children: [
+                      if (!banner) ...[
+                        BookCover(title: book.title),
+                        const SizedBox(width: 14),
                       ],
-                    ),
+                      Expanded(
+                        flex: 7,
+                        child: _BookInfo(
+                          book: book,
+                          progress: progress,
+                          banner: banner,
+                        ),
+                      ),
+                      if (banner) const Spacer(flex: 3),
+                      const SizedBox(width: 48),
+                    ],
                   ),
-                  if (!selectionMode)
-                    PopupMenuButton<String>(
+                ),
+              ),
+            ),
+            Positioned(
+              top: 4,
+              right: 2,
+              child: selectionMode
+                  ? Checkbox(
+                      value: selected,
+                      onChanged: selectionLocked
+                          ? null
+                          : (_) => notifier.toggleSelect(book.id),
+                    )
+                  : PopupMenuButton<String>(
                       tooltip: context.l10n.commonDetails,
                       enabled: !mutationsDisabled,
-                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.more_horiz_rounded,
+                        color: banner ? Colors.white : colors.onSurfaceVariant,
+                      ),
                       itemBuilder: (_) => [
                         PopupMenuItem(
+                          value: 'select',
+                          child: Text(context.l10n.selectBooks),
+                        ),
+                        PopupMenuItem(
                           value: 'delete',
-                          child: Text(context.l10n.commonDelete),
+                          child: Text(
+                            context.l10n.commonDelete,
+                            style: TextStyle(color: colors.error),
+                          ),
                         ),
                       ],
-                      onSelected: (v) async {
-                        if (v == 'delete') {
-                          final confirmed = await _confirmDelete(
-                            context,
-                            book.title,
-                          );
-                          if (confirmed && context.mounted) {
-                            await notifier.deleteBook(book);
-                          }
+                      onSelected: (value) async {
+                        if (value == 'select') {
+                          notifier.enterSelection(book.id);
+                        } else if (await _confirmDelete(context, book.title) &&
+                            context.mounted) {
+                          await notifier.deleteBook(book);
                         }
                       },
                     ),
-                ],
-              ),
             ),
-          ),
+          ],
         ),
       ),
     );
@@ -596,5 +556,112 @@ class _BookTile extends ConsumerWidget {
       ),
     );
     return result ?? false;
+  }
+}
+
+class _BookInfo extends StatelessWidget {
+  final Book book;
+  final double progress;
+  final bool banner;
+  const _BookInfo({
+    required this.book,
+    required this.progress,
+    required this.banner,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = banner ? const Color(0xffd3def1) : colors.onSurfaceVariant;
+    final accent = banner ? const Color(0xffffe0a2) : colors.primary;
+    final lastRead = book.lastReadAt;
+    final author = book.author?.trim();
+    final metadata = [
+      if (author != null && author.isNotEmpty) author,
+      if (lastRead != null)
+        AppFormatters.relativeTime(context, lastRead)
+      else
+        context.l10n.unread,
+      AppFormatters.characterCount(context, book.totalChars),
+    ].join('  ·  ');
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (banner) ...[
+          Row(
+            children: [
+              Icon(Icons.auto_stories_outlined, color: accent, size: 17),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  context.l10n.continueReading,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: accent,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.arrow_forward_rounded, color: accent, size: 16),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        Text(
+          book.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style:
+              (banner
+                      ? theme.textTheme.headlineSmall
+                      : theme.textTheme.titleMedium)
+                  ?.copyWith(
+                    color: banner ? Colors.white : colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                    height: 1.3,
+                  ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          metadata,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: muted,
+            height: 1.45,
+          ),
+        ),
+        if (lastRead != null || progress > 0) ...[
+          SizedBox(height: banner ? 14 : 8),
+          Row(
+            children: [
+              Expanded(
+                child: LinearProgressIndicator(
+                  minHeight: 4,
+                  value: progress,
+                  borderRadius: BorderRadius.circular(4),
+                  color: accent,
+                  backgroundColor: banner
+                      ? Colors.white24
+                      : colors.surfaceContainerHigh,
+                  stopIndicatorRadius: 0,
+                  trackGap: 0,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                AppFormatters.readingProgress(context, progress),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 }

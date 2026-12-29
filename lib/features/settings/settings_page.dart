@@ -8,6 +8,7 @@ import '../../domain/reader_settings.dart';
 import '../../shared/l10n/app_l10n.dart';
 import '../../shared/theme/app_tokens.dart';
 import '../../shared/widgets/app_animated_switcher.dart';
+import '../../shared/widgets/app_page.dart';
 import 'app_locale_provider.dart';
 import 'reader_settings_labels.dart';
 import 'settings_provider.dart';
@@ -21,7 +22,7 @@ class SettingsPage extends ConsumerWidget {
     final asyncSettings = ref.watch(readerSettingsProvider);
     final asyncLocale = ref.watch(appLocaleProvider);
 
-    return Scaffold(
+    return AppPage(
       appBar: AppBar(title: Text(l10n.settingsTitle)),
       body: AppAnimatedSwitcher(
         child: _buildAsyncBody(context, ref, asyncSettings, asyncLocale),
@@ -42,16 +43,18 @@ class SettingsPage extends ConsumerWidget {
         child: CircularProgressIndicator(),
       );
     }
-    if (asyncSettings.hasError) {
-      return Center(
+    if (asyncSettings.hasError || asyncLocale.hasError) {
+      return PageHint(
         key: const ValueKey('settings-error'),
-        child: Text(l10n.loadFailed(asyncSettings.error!)),
-      );
-    }
-    if (asyncLocale.hasError) {
-      return Center(
-        key: const ValueKey('settings-locale-error'),
-        child: Text(l10n.loadFailed(asyncLocale.error!)),
+        icon: Icons.error_outline,
+        message: l10n.loadFailed(asyncSettings.error ?? asyncLocale.error!),
+        action: TextButton(
+          onPressed: () {
+            if (asyncSettings.hasError) ref.invalidate(readerSettingsProvider);
+            if (asyncLocale.hasError) ref.invalidate(appLocaleProvider);
+          },
+          child: Text(l10n.commonRetry),
+        ),
       );
     }
     return _SettingsBody(
@@ -92,6 +95,7 @@ class _SettingsBody extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _SettingsCard(
+                  icon: Icons.tune_rounded,
                   title: l10n.systemSettingsSection,
                   child: _LanguageSettingRow(
                     valueLabel: _localeLabel(context, localeMode),
@@ -100,8 +104,10 @@ class _SettingsBody extends ConsumerWidget {
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _SettingsCard(
+                  icon: Icons.auto_stories_outlined,
                   title: l10n.readingSettingsSection,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _SettingBlock(
                         title: l10n.fontSizeSection,
@@ -175,7 +181,12 @@ class _SettingsCard extends StatelessWidget {
   final String title;
   final Widget child;
 
-  const _SettingsCard({required this.title, required this.child});
+  final IconData icon;
+  const _SettingsCard({
+    required this.icon,
+    required this.title,
+    required this.child,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -198,12 +209,20 @@ class _SettingsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
+            Row(
+              children: [
+                Icon(icon, color: colorScheme.primary, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.primary,
+                    ),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: AppSpacing.sm),
             child,
@@ -255,10 +274,13 @@ class _LanguageSettingRow extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
               ),
-              Text(
-                valueLabel,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+              Expanded(
+                child: Text(
+                  valueLabel,
+                  textAlign: TextAlign.end,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
@@ -282,7 +304,7 @@ class _LanguagePickerSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.md,
         0,
@@ -341,12 +363,12 @@ class _SettingBlock extends StatelessWidget {
     if (trailing != null) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-        child: Row(
-          children: [
-            Expanded(child: titleWidget),
-            const SizedBox(width: AppSpacing.md),
-            trailing!,
-          ],
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          children: [titleWidget, trailing!],
         ),
       );
     }
@@ -410,18 +432,20 @@ class _FontSizeStepper extends StatelessWidget {
                     onChanged(previous);
                   },
           ),
-          Container(
-            constraints: const BoxConstraints(minWidth: 58),
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            alignment: Alignment.center,
-            child: AnimatedSwitcher(
-              duration: AppMotion.fast,
-              child: Text(
-                readerFontSizeLabel(context, value),
-                key: ValueKey(value),
-                style: Theme.of(
-                  context,
-                ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+          Flexible(
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 58),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: AnimatedSwitcher(
+                duration: AppMotion.fast,
+                child: Text(
+                  readerFontSizeLabel(context, value),
+                  textAlign: TextAlign.center,
+                  key: ValueKey(value),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+                ),
               ),
             ),
           ),
@@ -490,20 +514,39 @@ class _EnumSegmentedControl<T extends Enum> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<T>(
-      segments: [
-        for (final value in values)
-          ButtonSegment<T>(
-            value: value,
-            icon: iconOf == null ? null : Icon(iconOf!(value), size: 18),
-            label: Text(labelOf(value)),
-          ),
-      ],
-      selected: {current},
-      expandedInsets: EdgeInsets.zero,
-      showSelectedIcon: false,
-      onSelectionChanged: (selection) {
-        onChanged(selection.first);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final scaled = MediaQuery.textScalerOf(context).scale(14);
+        if (constraints.maxWidth / values.length < scaled * 7.5) {
+          return Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final value in values)
+                ChoiceChip(
+                  label: Text(labelOf(value)),
+                  selected: current == value,
+                  onSelected: (_) => onChanged(value),
+                ),
+            ],
+          );
+        }
+        return SegmentedButton<T>(
+          segments: [
+            for (final value in values)
+              ButtonSegment<T>(
+                value: value,
+                icon: iconOf == null ? null : Icon(iconOf!(value), size: 18),
+                label: Text(labelOf(value)),
+              ),
+          ],
+          selected: {current},
+          expandedInsets: EdgeInsets.zero,
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) {
+            onChanged(selection.first);
+          },
+        );
       },
     );
   }
@@ -579,17 +622,21 @@ class _ThemeChoice extends StatelessWidget {
                     width: selected ? 3 : 1,
                   ),
                 ),
-                child: Text(
-                  'Aa',
-                  style: TextStyle(
-                    color: mode.foreground,
-                    fontWeight: FontWeight.w600,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'Aa',
+                    style: TextStyle(
+                      color: mode.foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 label,
+                textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: selected
                       ? colorScheme.primary
@@ -612,7 +659,7 @@ class _Preview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final previewStyle = TextStyle(
+    final previewStyle = Theme.of(context).textTheme.bodyLarge!.copyWith(
       color: settings.theme.foreground,
       fontSize: settings.fontSize.size,
       height: settings.lineHeight.multiplier,

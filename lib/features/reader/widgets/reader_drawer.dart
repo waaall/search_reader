@@ -5,6 +5,7 @@ import '../../../domain/bookmark.dart';
 import '../../../domain/chapter.dart';
 import '../../../shared/l10n/app_formatters.dart';
 import '../../../shared/l10n/app_l10n.dart';
+import '../../../shared/widgets/app_page.dart';
 import '../bookmark_provider.dart';
 
 // 阅读器侧边抽屉：目录 + 书签 双 tab
@@ -242,7 +243,12 @@ class _ChapterDirectoryState extends State<ChapterDirectory> {
                       },
                     ),
               isDense: true,
-              border: const OutlineInputBorder(),
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surfaceContainerLow,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
             ),
             onChanged: (value) => setState(() => _query = value.trim()),
           ),
@@ -301,6 +307,9 @@ class _ChapterDirectoryState extends State<ChapterDirectory> {
                       key: ValueKey('chapter-row-${chapter.chapterIndex}'),
                       dense: true,
                       selected: isCurrent,
+                      selectedTileColor: Theme.of(
+                        context,
+                      ).colorScheme.primaryContainer,
                       title: Text(
                         chapter.title,
                         maxLines: 1,
@@ -426,15 +435,9 @@ class _BookmarksTab extends ConsumerWidget {
       error: (e, _) => Center(child: Text(context.l10n.loadBookmarksFailed(e))),
       data: (bookmarks) {
         if (bookmarks.isEmpty) {
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text(
-                context.l10n.emptyBookmarksHint,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.grey),
-              ),
-            ),
+          return PageHint(
+            icon: Icons.bookmark_border_rounded,
+            message: context.l10n.emptyBookmarksHint,
           );
         }
         return ListView.separated(
@@ -487,7 +490,9 @@ class _BookmarkTile extends StatelessWidget {
           ? Text(note, maxLines: 2, overflow: TextOverflow.ellipsis)
           : Text(
               AppFormatters.relativeTime(context, bookmark.createdAt),
-              style: const TextStyle(color: Colors.grey),
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
       trailing: IconButton(
         tooltip: context.l10n.commonDelete,

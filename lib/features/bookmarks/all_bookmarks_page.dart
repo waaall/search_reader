@@ -8,6 +8,7 @@ import '../../shared/l10n/app_l10n.dart';
 import '../../shared/navigation/app_routes.dart';
 import '../../shared/theme/app_tokens.dart';
 import '../../shared/widgets/app_animated_switcher.dart';
+import '../../shared/widgets/app_page.dart';
 import '../reader/reader_page.dart';
 import 'all_bookmarks_provider.dart';
 
@@ -17,7 +18,7 @@ class AllBookmarksPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final asyncList = ref.watch(allBookmarksProvider);
-    return Scaffold(
+    return AppPage(
       appBar: AppBar(title: Text(context.l10n.bookmarksTitle)),
       body: AppAnimatedSwitcher(
         child: asyncList.when(
@@ -25,13 +26,22 @@ class AllBookmarksPage extends ConsumerWidget {
             key: ValueKey('bookmarks-loading'),
             child: CircularProgressIndicator(),
           ),
-          error: (e, _) => Center(
+          error: (e, _) => PageHint(
             key: const ValueKey('bookmarks-error'),
-            child: Text(context.l10n.loadFailed(e)),
+            icon: Icons.error_outline,
+            message: context.l10n.loadBookmarksFailed(e),
+            action: TextButton(
+              onPressed: () => ref.invalidate(allBookmarksProvider),
+              child: Text(context.l10n.commonRetry),
+            ),
           ),
           data: (list) {
             if (list.isEmpty) {
-              return const _EmptyHint(key: ValueKey('bookmarks-empty'));
+              return PageHint(
+                key: const ValueKey('bookmarks-empty'),
+                icon: Icons.bookmark_border_rounded,
+                message: context.l10n.emptyBookmarksHint,
+              );
             }
             // 把 list 按 bookId 分组保留服务端排序，组内顺序即章节顺序
             final groups = _groupByBook(list);
@@ -39,14 +49,10 @@ class AllBookmarksPage extends ConsumerWidget {
             // 用一个统一的 _Row 序列简化渲染
             final rows = _flatten(groups);
             return ListView.separated(
-              key: ValueKey('bookmarks-list-${rows.length}'),
+              key: const ValueKey('bookmarks-list'),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
               itemCount: rows.length,
-              separatorBuilder: (_, i) {
-                final r = rows[i];
-                return r is _BookmarkRow
-                    ? const Divider(height: 1)
-                    : const SizedBox.shrink();
-              },
+              separatorBuilder: (_, _) => const SizedBox(height: 8),
               itemBuilder: (_, i) {
                 final r = rows[i];
                 if (r is _BookHeaderRow) {
@@ -131,16 +137,28 @@ class _BookHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      width: double.infinity,
-      child: Text(
-        title,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          color: Theme.of(context).colorScheme.primary,
-        ),
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 12, 0, 4),
+      child: Row(
+        children: [
+          Icon(
+            Icons.bookmark_rounded,
+            color: theme.colorScheme.primary,
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -167,70 +185,64 @@ class _BookmarkTile extends StatelessWidget {
     final chapterTitle = item.chapterTitle.isEmpty
         ? context.l10n.unknownChapter
         : item.chapterTitle;
-    return ListTile(
-      title: Text(chapterTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: note != null && note.isNotEmpty
-          ? Text(
-              '$note  ·  $createdAt',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            )
-          : Text(createdAt, style: const TextStyle(color: Colors.grey)),
-      trailing: IconButton(
-        tooltip: context.l10n.commonDelete,
-        icon: const Icon(Icons.delete_outline, size: 20),
-        onPressed: () async {
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (_) => AlertDialog(
-              title: Text(context.l10n.deleteBookmark),
-              content: Text(context.l10n.confirmDeleteBookmark),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(context.l10n.commonCancel),
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surface,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+        titleTextStyle: theme.textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+        ),
+        title: Text(chapterTitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (note != null && note.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  note,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.55),
                 ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, true),
-                  child: Text(context.l10n.commonDelete),
-                ),
-              ],
+              ),
+            Text(
+              createdAt,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          );
-          if (confirmed == true) onDelete();
-        },
-      ),
-      onTap: onTap,
-    );
-  }
-}
-
-class _EmptyHint extends StatelessWidget {
-  const _EmptyHint({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child:
-          Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.bookmark_border,
-                    size: 96,
-                    color: Colors.grey.shade400,
+          ],
+        ),
+        trailing: IconButton(
+          tooltip: context.l10n.commonDelete,
+          icon: const Icon(Icons.delete_outline, size: 20),
+          onPressed: () async {
+            final confirmed = await showDialog<bool>(
+              context: context,
+              builder: (_) => AlertDialog(
+                title: Text(context.l10n.deleteBookmark),
+                content: Text(context.l10n.confirmDeleteBookmark),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(context.l10n.commonCancel),
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    context.l10n.emptyBookmarksHint,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(context.l10n.commonDelete),
                   ),
                 ],
-              )
-              .animate()
-              .fadeIn(duration: AppMotion.normal)
-              .slideY(begin: 0.1, end: 0, duration: AppMotion.normal),
+              ),
+            );
+            if (confirmed == true) onDelete();
+          },
+        ),
+        onTap: onTap,
+      ),
     );
   }
 }

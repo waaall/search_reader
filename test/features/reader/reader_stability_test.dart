@@ -181,14 +181,17 @@ void main() {
     final targetY = paragraph
         .localToGlobal(Offset(targetBox.left, targetBox.top))
         .dy;
-    expect(targetY, inInclusiveRange(0, 600));
+    final viewport = tester.getRect(find.byType(CustomScrollView));
+    expect(viewport.top, greaterThanOrEqualTo(48));
+    expect(viewport.bottom, lessThanOrEqualTo(600 - _padding.bottom));
+    expect(targetY, inInclusiveRange(viewport.top, viewport.bottom));
     expect(reportedOffset, offset);
 
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds: 300));
     final visible = paragraph
-        .getPositionForOffset(paragraph.globalToLocal(const Offset(20, 0)))
+        .getPositionForOffset(paragraph.globalToLocal(viewport.topLeft + Offset(_padding.left, 0)))
         .offset;
     expect(reportedOffset, visible);
     expect(reportedOffset, greaterThan(offset));

@@ -4,11 +4,11 @@
 import 'package:flutter/material.dart';
 
 abstract final class AppPalette {
-  static const paper = Color(0xFFF6F7F9);
+  static const paper = Color(0xFFF5F6FA);
   static const surface = Color(0xFFFFFFFF);
   static const ink = Color(0xFF20242C);
-  static const mutedInk = Color(0xFF6E7580);
-  static const libraryBlue = Color(0xFF4D5F9E);
+  static const mutedInk = Color(0xFF606979);
+  static const libraryBlue = Color(0xFF405B95);
   static const softBlue = Color(0xFFE9ECF6);
   static const divider = Color(0xFFDDE1E7);
 

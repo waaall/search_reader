@@ -179,6 +179,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get libraryTitle => '书架';
 
   @override
+  String get continueReading => '继续阅读';
+
+  @override
+  String get otherBooks => '其他书籍';
+
+  @override
+  String get allBooks => '全部书籍';
+
+  @override
+  String get selectBooks => '多选';
+
+  @override
+  String get emptyLibraryTitle => '从第一本书开始';
+
+  @override
   String loadLibraryFailed(Object error) {
     return '加载书架失败：$error';
   }
@@ -209,7 +224,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get emptyLibraryHint => '书架为空，点击下方按钮导入 txt 或 epub 文件';
+  String get emptyLibraryHint => '导入本地 TXT 或 EPUB 文件，随时离线阅读。';
 
   @override
   String get unread => '未读';
@@ -292,10 +307,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get searchBookMatchesUnavailable => '未能加载全部命中书籍，筛选列表和章节统计可能不完整。';
 
   @override
-  String get searchEmptyHint => '输入关键词，跨书检索章节内容';
+  String get searchEmptyHint => '输入至少 2 个字符，搜索所有书籍的正文。';
 
   @override
-  String get searchMinimumLength => '请输入至少 2 个字符；当前索引不支持普通正文的单字检索';
+  String get searchMinimumLength => '请输入至少 2 个字符进行搜索。';
 
   @override
   String searchResultCount(int count) {

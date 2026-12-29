@@ -404,6 +404,36 @@ abstract class AppLocalizations {
   /// **'Library'**
   String get libraryTitle;
 
+  /// No description provided for @continueReading.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue reading'**
+  String get continueReading;
+
+  /// No description provided for @otherBooks.
+  ///
+  /// In en, this message translates to:
+  /// **'Other books'**
+  String get otherBooks;
+
+  /// No description provided for @allBooks.
+  ///
+  /// In en, this message translates to:
+  /// **'All books'**
+  String get allBooks;
+
+  /// No description provided for @selectBooks.
+  ///
+  /// In en, this message translates to:
+  /// **'Select books'**
+  String get selectBooks;
+
+  /// No description provided for @emptyLibraryTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Start your library'**
+  String get emptyLibraryTitle;
+
   /// No description provided for @loadLibraryFailed.
   ///
   /// In en, this message translates to:
@@ -455,7 +485,7 @@ abstract class AppLocalizations {
   /// No description provided for @emptyLibraryHint.
   ///
   /// In en, this message translates to:
-  /// **'Your library is empty. Tap the button below to import txt or epub files.'**
+  /// **'Import local TXT or EPUB files to read offline.'**
   String get emptyLibraryHint;
 
   /// No description provided for @unread.
@@ -581,13 +611,13 @@ abstract class AppLocalizations {
   /// No description provided for @searchEmptyHint.
   ///
   /// In en, this message translates to:
-  /// **'Enter keywords to search chapters across your library.'**
+  /// **'Enter at least 2 characters to search across your books.'**
   String get searchEmptyHint;
 
   /// No description provided for @searchMinimumLength.
   ///
   /// In en, this message translates to:
-  /// **'Enter at least 2 characters. Single-character searches are not supported by the current index.'**
+  /// **'Enter at least 2 characters to search.'**
   String get searchMinimumLength;
 
   /// No description provided for @searchResultCount.

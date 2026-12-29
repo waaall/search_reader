@@ -49,6 +49,12 @@ class AppTheme {
       subThemesData: _subThemes,
     ).copyWith(
       appBarTheme: const AppBarTheme(
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppPalette.ink,
+        ),
         elevation: 0,
         scrolledUnderElevation: 0,
         backgroundColor: AppPalette.paper,
@@ -94,6 +100,12 @@ class AppTheme {
       subThemesData: _subThemes,
     ).copyWith(
       appBarTheme: const AppBarTheme(
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppPalette.darkInk,
+        ),
         elevation: 0,
         scrolledUnderElevation: 0,
         backgroundColor: AppPalette.darkCanvas,
