@@ -57,9 +57,11 @@ flutter test
 Android / macOS 已有详细工具链说明，见 [`docs/dev/03-build-and-release.md`](docs/dev/03-build-and-release.md)。环境配置完成后常用命令：
 
 ```bash
-flutter build apk      # Android APK
+flutter build apk --release --target-platform android-arm64 --split-per-abi
 flutter build macos    # macOS .app
 ```
+
+Android 默认只打包 ARM64 手机版（`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`）。仅在明确指定时构建其他架构、通用 APK 或 AAB。
 
 > 当前 Android release 构建仍使用 debug 签名，适合自用或小范围分发；正式上架前需要替换为 release keystore。
 

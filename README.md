@@ -61,9 +61,11 @@ flutter test
 Detailed Android / macOS toolchain instructions are available in [`docs/dev/03-build-and-release.md`](docs/dev/03-build-and-release.md). After the environment is configured, common commands are:
 
 ```bash
-flutter build apk      # Android APK
+flutter build apk --release --target-platform android-arm64 --split-per-abi
 flutter build macos    # macOS .app
 ```
+
+By default, build only the ARM64 phone APK (`build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`). Build other architectures, a universal APK, or an AAB only when explicitly requested.
 
 > The current Android release build still uses the debug signing key. This is suitable for personal use or small-scale distribution; replace it with a release keystore before publishing to an app store.
 

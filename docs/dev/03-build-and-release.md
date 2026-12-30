@@ -98,7 +98,7 @@ sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
 - `platform-tools` 提供 `adb`。
 - `platforms;android-36` + `build-tools;36.0.0` 对应 Flutter 的 `compileSdkVersion = 36`。
-- **NDK 与 CMake 不用手动装** —— 首次 `flutter build apk` 会自动下载。
+- **NDK 与 CMake 不用手动装** —— 首次构建 APK 时会自动下载。
 
 #### 步骤 4 — 让 Flutter 指向 SDK 和 JDK
 
@@ -160,6 +160,22 @@ flutter doctor -v
 
 ### 4.1 Android
 
+**默认只打包 ARM64 手机版**。未指定架构时，在项目根目录执行以下命令：
+
+```bash
+flutter build apk --release --target-platform android-arm64 --split-per-abi
+```
+
+只交付 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`。目标平台限制为 ARM64，保留 `--split-per-abi` 以沿用旧包的文件名和版本号规则。输出目录可能保留以前的包。
+
+本机 Windows 环境下，若 Gradle 启动时报 `25.0.2`，可在当前 PowerShell 会话中先指定已安装的 JDK 21，再执行上面的命令。其他机器请替换为实际路径。
+
+```powershell
+$env:GRADLE_OPTS = '"-Dorg.gradle.java.home=C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot"'
+```
+
+仅在明确要求通用包、其他架构或上架包时使用下表。直接执行 `flutter build apk` 会构建通用包。
+
 | 命令 | 产物 | 用途 |
 |---|---|---|
 | `flutter build apk` | `build/app/outputs/flutter-apk/app-release.apk` | 单个全架构 APK（~60 MB）|
@@ -169,8 +185,6 @@ flutter doctor -v
 `<abi>` 取值：`armeabi-v7a`（老 32 位）/ `arm64-v8a`（现代手机，主流）/ `x86_64`（模拟器）。
 
 > **首次构建较慢**：会下载 Gradle 8.14、AGP / Kotlin 依赖、NDK、CMake，约几百 MB。之后走缓存。
-
-`flutter build apk --target-platform android-arm64` 也可针对主流机器。
 
 ### 4.2 macOS
 
@@ -274,7 +288,7 @@ android {
 
 ```bash
 flutter clean
-flutter build apk --release
+flutter build apk --release --target-platform android-arm64 --split-per-abi
 flutter build appbundle --release
 ```
 
@@ -283,7 +297,7 @@ flutter build appbundle --release
 ```bash
 # 将 <版本> 替换为本机 build-tools 版本，例如 36.0.0
 $ANDROID_HOME/build-tools/<版本>/apksigner verify --print-certs \
-  build/app/outputs/flutter-apk/app-release.apk
+  build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 ```
 
 输出中应记录并保存：
@@ -332,7 +346,7 @@ chmod 600 android/key.properties "$RUNNER_TEMP/search-reader-upload.jks"
 trap 'rm -f android/key.properties "$RUNNER_TEMP/search-reader-upload.jks"' EXIT
 
 flutter build appbundle --release
-flutter build apk --release
+flutter build apk --release --target-platform android-arm64 --split-per-abi
 ```
 
 构建后校验证书指纹，指纹不匹配就让 CI 失败：
@@ -340,7 +354,7 @@ flutter build apk --release
 ```bash
 APKSIGNER="$ANDROID_HOME/build-tools/<版本>/apksigner"
 ACTUAL_SHA256="$($APKSIGNER verify --print-certs \
-  build/app/outputs/flutter-apk/app-release.apk \
+  build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
   | awk -F': ' '/SHA-256 digest/ { print $2; exit }')"
 
 test -n "$ACTUAL_SHA256"
@@ -360,8 +374,7 @@ test "$ACTUAL_SHA256" = "$ANDROID_RELEASE_CERT_SHA256"
 **自用 / 小范围**：
 
 - 把 APK 传到手机（隔空投送、网盘、数据线），点击安装；需在系统设置允许"安装未知来源应用"。
-- 或用 adb：`adb install build/app/outputs/flutter-apk/app-release.apk`（手机开 USB 调试 + 连数据线）。
-- 用 `--split-per-abi` 分包时，现代手机选 `app-arm64-v8a-release.apk`。
+- 或用 adb：`adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`（手机开 USB 调试 + 连数据线）。
 
 **应用商店**：上传 `app-release.aab`（需先完成 5.3 正式签名）。
 
@@ -389,7 +402,7 @@ test "$ACTUAL_SHA256" = "$ANDROID_RELEASE_CERT_SHA256"
 ```bash
 flutter pub get                 # 依赖有变动时
 flutter analyze                 # 提交前必须无 error（见 02 文档第 10 节）
-flutter build apk               # Android 安装包 可加--target-platform android-arm64
+flutter build apk --release --target-platform android-arm64 --split-per-abi  # 默认只打 ARM64 手机版
 flutter build macos             # macOS 桌面包
 ```
 
@@ -403,11 +416,11 @@ Android 真机排障（尤其“装上点不开 / 黑屏”类问题）常用命
 
 ```bash
 adb devices -l          # 列设备；unauthorized → 在手机上点“允许 USB 调试”
-adb install -r build/app/outputs/flutter-apk/app-release.apk   # 覆盖安装
+adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk   # 覆盖安装
 adb uninstall com.searchreader.search_reader                   # 卸载
 ```
 
-报 `INSTALL_FAILED_VERSION_DOWNGRADE`（新包 versionCode 比机上旧包小）：加 `-d` 允许降级，或先 `adb uninstall` 再装。
+遇到 `INSTALL_FAILED_VERSION_DOWNGRADE` 时，先确认使用了 ARM64 分包，再检查新包的 versionCode 是否高于已安装版本。卸载会清除本地数据。
 
 **冷启动并抓启动日志**
 
