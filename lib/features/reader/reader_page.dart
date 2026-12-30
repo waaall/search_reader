@@ -757,7 +757,19 @@ class SegmentedPaginatedReaderView extends StatefulWidget {
   State<SegmentedPaginatedReaderView> createState() => _PaginatedViewState();
 }
 
-class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
+// 一次手势只预览一个方向。翻页确认前不消耗历史，也不保存目标偏移。
+class _PageTurn {
+  _PageTurn(this.from, this.forward, this.tilt);
+
+  final ReaderPageSlice from;
+  final bool forward;
+  final double tilt;
+  ReaderPageSlice? target;
+  bool accepted = false;
+}
+
+class _PaginatedViewState extends State<SegmentedPaginatedReaderView>
+    with SingleTickerProviderStateMixin {
   late final SegmentTextSource _source = SegmentTextSource(
     segments: widget.segments,
     chapterStartChar: widget.chapterStartChar,
@@ -772,10 +784,20 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
   final List<ReaderPageSlice> _forwardPages = [];
   ReaderPageSlice? _current;
   Object? _loadError;
-  bool _loading = true;
-  bool _movingForward = true;
-  ReaderPageSlice? _outgoing;
+  late final _progress = AnimationController(vsync: this);
+  _PageTurn? _turn;
+  Offset? _dragStart;
   double _dragDistance = 0;
+
+  bool get _animate =>
+      widget.paperTurn && !MediaQuery.disableAnimationsOf(context);
+  bool get _waiting => _turn?.accepted == true && _turn?.target == null;
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -822,9 +844,8 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
     _backPages.clear();
     _forwardPages.clear();
     _current = null;
-    _outgoing = null;
+    _resetTurn();
     _loadError = null;
-    _loading = true;
     unawaited(_loadInitialPage(paginator, offset, generation));
   }
 
@@ -839,86 +860,160 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
       setState(() {
         _current = page;
         _layoutAnchorOffset = page.startOffset;
-        _loading = false;
       });
     } catch (error) {
       if (!mounted || generation != _layoutGeneration) return;
       setState(() {
         _loadError = error;
-        _loading = false;
       });
     }
   }
 
-  Future<void> _goPrev() async {
-    final current = _current;
-    if (_loading || current == null) return;
-    if (current.startOffset <= 0) {
-      widget.onPrevChapter?.call();
-      return;
-    }
-    await _moveTo(
-      forward: false,
-      load: () => _backPages.isNotEmpty
-          ? Future.value(_backPages.removeLast())
-          : _paginator!.pageEndingAt(current.startOffset),
-    );
+  void _resetTurn() {
+    _progress.stop();
+    _turn = null;
+    _dragStart = null;
   }
 
-  Future<void> _goNext() async {
-    final current = _current;
-    if (_loading || current == null) return;
-    if (current.endOffset >= _source.chapterCharCount) {
-      widget.onNextChapter?.call();
+  bool _atBoundary(bool forward) => forward
+      ? _current!.endOffset >= _source.chapterCharCount
+      : _current!.startOffset <= 0;
+
+  void _tapPage(bool forward) {
+    if (_current == null || _waiting) return;
+    setState(_resetTurn);
+    if (_atBoundary(forward)) {
+      (forward ? widget.onNextChapter : widget.onPrevChapter)?.call();
       return;
     }
-    await _moveTo(
-      forward: true,
-      load: () => _forwardPages.isNotEmpty
-          ? Future.value(_forwardPages.removeLast())
-          : _paginator!.pageFrom(current.endOffset),
-    );
+    _progress.value = 0;
+    final turn = _PageTurn(_current!, forward, 1)..accepted = true;
+    _turn = turn;
+    unawaited(_prepare(turn));
   }
 
-  Future<void> _moveTo({
-    required bool forward,
-    required Future<ReaderPageSlice> Function() load,
-  }) async {
-    final previous = _current;
-    if (previous == null) return;
-    final generation = _layoutGeneration;
-    setState(() {
-      _loading = true;
-      _loadError = null;
-      _outgoing = null;
-    });
+  Future<void> _prepare(_PageTurn turn) async {
+    final history = turn.forward ? _forwardPages : _backPages;
     try {
-      final page = await load();
-      if (!mounted || generation != _layoutGeneration) return;
-      if (forward) {
-        _backPages.add(previous);
-      } else {
-        _forwardPages.add(previous);
-      }
-      _trimHistory(forward ? _backPages : _forwardPages);
-      final animate =
-          widget.paperTurn && !MediaQuery.disableAnimationsOf(context);
-      setState(() {
-        _movingForward = forward;
-        _outgoing = animate ? previous : null;
-        _current = page;
-        _layoutAnchorOffset = page.startOffset;
-        _loading = false;
-      });
-      widget.onCharOffsetChanged(page.startOffset);
-      _source.prefetchAround(_source.segmentIndexForOffset(page.startOffset));
+      final page = history.isNotEmpty
+          ? history.last
+          : await (turn.forward
+                ? _paginator!.pageFrom(turn.from.endOffset)
+                : _paginator!.pageEndingAt(turn.from.startOffset));
+      // 手势取消、反向拖动或重新排版都可能使异步结果失效。
+      if (!mounted || _turn != turn) return;
+      turn.target = page;
     } catch (error) {
-      if (!mounted || generation != _layoutGeneration) return;
-      setState(() {
-        _loadError = error;
-        _loading = false;
-      });
+      if (!mounted || _turn != turn) return;
+      setState(_resetTurn);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.openBookFailed(error))),
+      );
+      return;
     }
+    if (turn.accepted) {
+      _commit(turn);
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _commit(_PageTurn turn) {
+    final page = turn.target!;
+    final consumed = turn.forward ? _forwardPages : _backPages;
+    final visited = turn.forward ? _backPages : _forwardPages;
+    if (consumed.isNotEmpty) consumed.removeLast();
+    visited.add(turn.from);
+    _trimHistory(visited);
+    setState(() {
+      _current = page;
+      _layoutAnchorOffset = page.startOffset;
+    });
+    widget.onCharOffsetChanged(page.startOffset);
+    _source.prefetchAround(_source.segmentIndexForOffset(page.startOffset));
+    _settle(turn, complete: true);
+  }
+
+  void _settle(_PageTurn turn, {required bool complete}) {
+    final end = complete ? 1.0 : 0.0;
+    final remaining = (end - _progress.value).abs();
+    if (!_animate || turn.target == null || remaining == 0) {
+      setState(_resetTurn);
+      return;
+    }
+    final tap = complete && _progress.value == 0;
+    final millis = tap
+        ? 420
+        : 100 + (remaining * (complete ? 280 : 170)).round();
+    _progress
+        .animateTo(
+          end,
+          duration: Duration(milliseconds: millis),
+          curve: tap ? Curves.easeInOutSine : Curves.easeOutCubic,
+        )
+        .then((_) {
+          if (mounted && _turn == turn) setState(_resetTurn);
+        });
+  }
+
+  void _startDrag(DragStartDetails details) {
+    if (_current == null || _waiting) return;
+    setState(_resetTurn);
+    _dragStart = details.localPosition;
+    _dragDistance = 0;
+  }
+
+  void _updateDrag(DragUpdateDetails details) {
+    final start = _dragStart;
+    if (start == null) return;
+    final size = context.size!;
+    _dragDistance = details.localPosition.dx - start.dx;
+    if (!_animate) return;
+    final forward = _dragDistance < 0;
+    if (_turn != null && _turn!.forward != forward) {
+      setState(() => _turn = null);
+    }
+    if (_atBoundary(forward)) return;
+    // 拖到对侧边缘时翻完，避免从屏幕中部起拖时只能翻开半页。
+    final travel = forward ? start.dx : size.width - start.dx;
+    _progress.value =
+        (_dragDistance.abs() / travel.clamp(size.width * .45, size.width))
+            .clamp(0.0, 1.0);
+    if (_turn == null && _dragDistance.abs() > 2) {
+      final tilt = ((start.dy / size.height - .5) * 3).clamp(-1.0, 1.0);
+      final turn = _PageTurn(_current!, forward, tilt);
+      _turn = turn;
+      unawaited(_prepare(turn));
+    }
+  }
+
+  void _endDrag(DragEndDetails details) {
+    if (_dragStart == null) return;
+    final velocity = details.primaryVelocity ?? 0;
+    final forward = _dragDistance < 0;
+    final speed = forward ? -velocity : velocity;
+    final threshold = (context.size!.width * .30).clamp(46.0, 180.0);
+    final complete =
+        speed >= 500 || (speed > -500 && _dragDistance.abs() >= threshold);
+    if (!complete) {
+      _cancelDrag();
+      return;
+    }
+    _dragStart = null;
+    final turn = _turn;
+    if (turn == null) {
+      _tapPage(forward);
+      return;
+    }
+    turn.accepted = true;
+    if (turn.target != null) _commit(turn);
+  }
+
+  void _cancelDrag() {
+    if (_dragStart == null) return;
+    _dragStart = null;
+    final turn = _turn;
+    if (turn != null) _settle(turn, complete: false);
   }
 
   Widget _page(ReaderPageSlice page) {
@@ -989,6 +1084,7 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final current = _current;
+    final turn = _turn;
     return Stack(
       children: [
         Positioned.fill(
@@ -1005,16 +1101,16 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
                   key: ValueKey('page-loading'),
                   child: CircularProgressIndicator(),
                 )
-              : _page(current),
+              : _page(turn?.target ?? current),
         ),
-        if (_outgoing case final previous?)
+        if (turn != null && turn.target != null)
           Positioned.fill(
             child: PaperTurn(
-              key: ValueKey(previous.startOffset),
-              forward: _movingForward,
+              forward: turn.forward,
               paper: widget.themeBg,
-              page: _page(previous),
-              onEnd: () => setState(() => _outgoing = null),
+              page: _page(turn.from),
+              progress: _progress,
+              tilt: turn.tilt,
             ),
           ),
         // 透明手势层
@@ -1022,44 +1118,45 @@ class _PaginatedViewState extends State<SegmentedPaginatedReaderView> {
         // 菜单显示：整层响应点击，收起菜单回到阅读
         // 放在顶/底栏之前 → 顶/底栏 z 序更高，按钮点击优先命中，不会被手势层吞掉
         Positioned.fill(
+          key: const ValueKey('page-gestures'),
           child: widget.menuVisible
               ? GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTap: widget.onTapCenter,
                 )
-              : GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onHorizontalDragStart: (_) => _dragDistance = 0,
-                  onHorizontalDragUpdate: (details) =>
-                      _dragDistance += details.delta.dx,
-                  onHorizontalDragEnd: (details) {
-                    final speed = details.primaryVelocity ?? 0;
-                    if (_dragDistance.abs() < 36 && speed.abs() < 400) return;
-                    final distance = speed.abs() >= 400 ? speed : _dragDistance;
-                    unawaited(distance < 0 ? _goNext() : _goPrev());
-                  },
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: () => unawaited(_goPrev()),
+              : Listener(
+                  // 已识别的横向拖动在系统取消时也可能收到 onEnd，先撤销预览。
+                  behavior: HitTestBehavior.opaque,
+                  onPointerCancel: (_) => _cancelDrag(),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    dragStartBehavior: DragStartBehavior.down,
+                    onHorizontalDragStart: _startDrag,
+                    onHorizontalDragUpdate: _updateDrag,
+                    onHorizontalDragEnd: _endDrag,
+                    onHorizontalDragCancel: _cancelDrag,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () => _tapPage(false),
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: widget.onTapCenter,
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: widget.onTapCenter,
+                          ),
                         ),
-                      ),
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.translucent,
-                          onTap: () => unawaited(_goNext()),
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.translucent,
+                            onTap: () => _tapPage(true),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
         ),

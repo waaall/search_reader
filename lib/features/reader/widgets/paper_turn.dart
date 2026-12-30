@@ -10,13 +10,16 @@ class PaperTurn extends StatelessWidget {
     required this.forward,
     required this.paper,
     required this.page,
-    required this.onEnd,
+    required this.progress,
+    this.tilt = 1,
   });
 
   final bool forward;
   final Color paper;
   final Widget page;
-  final VoidCallback onEnd;
+  // 手指拖动和松手后的补间共用同一进度，不重新播放开头。
+  final Animation<double> progress;
+  final double tilt;
 
   @override
   Widget build(BuildContext context) {
@@ -30,15 +33,13 @@ class PaperTurn extends StatelessWidget {
           final back = RepaintBoundary(
             child: Opacity(opacity: .09, child: page),
           );
-          return TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeInOutSine,
-            onEnd: onEnd,
-            builder: (context, t, _) {
+          return AnimatedBuilder(
+            animation: progress,
+            builder: (context, _) {
+              final t = progress.value;
               if (t == 0) return front;
               if (t == 1) return const SizedBox.shrink();
-              final fold = _Fold(size, t, forward);
+              final fold = _Fold(size, t, forward, tilt);
               return ClipRect(
                 child: CustomPaint(
                   foregroundPainter: _FoldLight(fold, paper),
@@ -79,19 +80,19 @@ class _Fold {
   late final Offset normal;
   late final double depth;
 
-  _Fold(Size size, double t, bool forward) {
+  _Fold(Size size, double t, bool forward, double grip) {
     final w = size.width;
     final h = size.height;
     final lift = math.sin(math.pi * t);
-    final tilt = math.min(w * .48, h * .38) * lift;
+    final tilt = math.min(w * .48, h * .38) * lift * grip;
     final middle = w * (1 - t);
     final direction = forward ? 1.0 : -1.0;
     double x(double value) => forward ? value : w - value;
     final a = x(middle + tilt / 2);
     final b = x(middle - tilt / 2);
     final width = math.min(w * .38, h * .42) * lift;
-    final upper = a - direction * width * .45;
-    final lower = b - direction * width * 1.12;
+    final upper = a - direction * width * (.785 - .335 * grip);
+    final lower = b - direction * width * (.785 + .335 * grip);
     final control = x(middle - width * .48);
 
     front

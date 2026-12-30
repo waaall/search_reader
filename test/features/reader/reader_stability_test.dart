@@ -1,4 +1,5 @@
 // 阅读稳定性回归：覆盖系统缩放变化、分页连续性和非均匀段落的字符定位。
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -138,38 +139,7 @@ void main() {
   testWidgets('点击、滑动和连续翻页不会丢页，关闭动画和系统减少动态效果均立即切页', (tester) async {
     final text = '书页翻动，这是正文。' * 600;
     final offsets = <int>[];
-    Widget subject({bool enabled = true, bool reduceMotion = false}) => _app(
-      MediaQuery(
-        data: MediaQueryData(disableAnimations: reduceMotion),
-        child: SegmentedPaginatedReaderView(
-          segments: [_segment(text)],
-          chapterStartChar: 0,
-          initialSegmentIndex: 0,
-          initialSegmentText: text,
-          initialCharOffset: 0,
-          loadSegment: (_) async => text,
-          contentWidth: 760,
-          contentHeight: 520,
-          padding: _padding,
-          textStyle: _style,
-          themeBg: Colors.white,
-          themeFg: Colors.black,
-          chapterTitle: '正文',
-          menuVisible: false,
-          chapterBookmarkOffsets: const {},
-          onCharOffsetChanged: offsets.add,
-          onTapCenter: () {},
-          onPrevChapter: null,
-          onNextChapter: null,
-          onOpenChapters: () {},
-          onOpenSettings: () {},
-          onAddBookmark: (_) {},
-          onBack: (_) async {},
-          paperTurn: enabled,
-        ),
-      ),
-    );
-    await tester.pumpWidget(subject());
+    await tester.pumpWidget(_pages(text, offsets));
     await tester.pumpAndSettle();
     final firstLength = _bodyParagraph(tester, text).text.toPlainText().length;
     Future<void> next() async {
@@ -191,14 +161,95 @@ void main() {
     expect(tester.widget<PaperTurn>(find.byType(PaperTurn)).forward, isFalse);
     expect(offsets.last, firstLength);
     await tester.pumpAndSettle();
-    await tester.pumpWidget(subject(enabled: false));
+    await tester.pumpWidget(_pages(text, offsets, enabled: false));
     await next();
     expect(find.byType(PaperTurn), findsNothing);
     expect(offsets.last, greaterThan(firstLength));
-    await tester.pumpWidget(subject(reduceMotion: true));
+    await tester.pumpWidget(_pages(text, offsets, reduceMotion: true));
     await next();
     expect(find.byType(PaperTurn), findsNothing);
     expect(offsets, hasLength(5));
+  });
+
+  testWidgets('拖动实时预览，停住不自动播放，反拖后松手回弹且保留历史', (tester) async {
+    final text = '书页翻动，这是正文。' * 600;
+    final offsets = <int>[];
+    await tester.pumpWidget(_pages(text, offsets));
+    await tester.pumpAndSettle();
+    final firstLength = _bodyParagraph(tester, text).text.toPlainText().length;
+    final finder = find.byType(PaperTurn);
+    double progress() => tester.widget<PaperTurn>(finder).progress.value;
+    final drag = await tester.startGesture(const Offset(700, 450));
+    await drag.moveTo(const Offset(560, 450));
+    await tester.pumpAndSettle();
+    expect(progress(), closeTo(.2, .01));
+    await drag.moveTo(const Offset(350, 450));
+    await tester.pump();
+    expect(progress(), closeTo(.5, .01));
+    await tester.pump(const Duration(seconds: 1));
+    expect(progress(), closeTo(.5, .01));
+    await drag.moveTo(const Offset(630, 450));
+    await tester.pump();
+    expect(progress(), closeTo(.1, .01));
+    await drag.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(progress(), inExclusiveRange(0, .1));
+    await tester.pumpAndSettle();
+    expect(finder, findsNothing);
+    expect(offsets, isEmpty);
+    await tester.tapAt(const Offset(720, 320));
+    await tester.pumpAndSettle();
+    final back = await tester.startGesture(const Offset(80, 180));
+    await back.moveBy(const Offset(330, 0));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PaperTurn>(finder).forward, isFalse);
+    expect(offsets, [firstLength]);
+    await back.cancel();
+    await tester.pumpAndSettle();
+    expect(offsets, [firstLength]);
+    await tester.dragFrom(const Offset(80, 180), const Offset(340, 0));
+    await tester.pumpAndSettle();
+    expect(offsets, [firstLength, 0]);
+  });
+
+  testWidgets('松手从当前折页接续动画，短距离快速轻扫也能翻页', (tester) async {
+    final offsets = <int>[];
+    await tester.pumpWidget(_pages('第一段文字。' * 900, offsets));
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(const Offset(700, 200));
+    await drag.moveBy(const Offset(-350, 0));
+    await tester.pumpAndSettle();
+    expect(offsets, isEmpty);
+    await drag.up();
+    await tester.pump();
+    final progress = tester.widget<PaperTurn>(find.byType(PaperTurn)).progress;
+    expect(progress.value, closeTo(.5, .01));
+    await tester.pump(const Duration(milliseconds: 70));
+    expect(progress.value, greaterThan(.5));
+    await tester.pumpAndSettle();
+    expect(offsets, hasLength(1));
+    await tester.flingFrom(const Offset(120, 280), const Offset(90, 0), 1300);
+    await tester.pumpAndSettle();
+    expect(offsets.last, 0);
+  });
+
+  testWidgets('跨分片预览未加载时取消，迟到的结果不会移动进度或覆盖当前页', (tester) async {
+    final tail = Completer<String>();
+    final offsets = <int>[];
+    final text = 'a' * 2048;
+    await tester.pumpWidget(_pages(text, offsets, tail: tail));
+    await tester.pumpAndSettle();
+    final before = _bodyParagraph(tester, text).text.toPlainText();
+    final drag = await tester.startGesture(const Offset(700, 250));
+    await drag.moveBy(const Offset(-270, 0));
+    await tester.pump();
+    await drag.cancel();
+    tail.complete('b' * 64);
+    await tester.pumpAndSettle();
+    expect(offsets, isEmpty);
+    expect(find.byType(PaperTurn), findsNothing);
+    expect(_bodyParagraph(tester, text).text.toPlainText(), before);
   });
 
   testWidgets('短段落密集时搜索目标可见，保存进度对应实际可见行', (tester) async {
@@ -267,6 +318,55 @@ void main() {
   });
 }
 
+Widget _pages(
+  String text,
+  List<int> offsets, {
+  bool enabled = true,
+  bool reduceMotion = false,
+  Completer<String>? tail,
+}) => _app(
+  MediaQuery(
+    data: MediaQueryData(disableAnimations: reduceMotion),
+    child: SegmentedPaginatedReaderView(
+      segments: [
+        _segment(text),
+        if (tail != null)
+          RenderSegment(
+            id: 2,
+            chapterId: 1,
+            segmentIndex: 1,
+            startChar: text.length,
+            endChar: text.length + 64,
+            startByte: utf8.encode(text).length,
+            endByte: utf8.encode(text).length + 64,
+          ),
+      ],
+      chapterStartChar: 0,
+      initialSegmentIndex: 0,
+      initialSegmentText: text,
+      initialCharOffset: 0,
+      loadSegment: (i) async => i == 0 ? text : await tail!.future,
+      contentWidth: 760,
+      contentHeight: 520,
+      padding: _padding,
+      textStyle: _style,
+      themeBg: Colors.white,
+      themeFg: Colors.black,
+      chapterTitle: '正文',
+      menuVisible: false,
+      chapterBookmarkOffsets: const {},
+      onCharOffsetChanged: offsets.add,
+      onTapCenter: () {},
+      onPrevChapter: null,
+      onNextChapter: null,
+      onOpenChapters: () {},
+      onOpenSettings: () {},
+      onAddBookmark: (_) {},
+      onBack: (_) async {},
+      paperTurn: enabled,
+    ),
+  ),
+);
 Widget _app(Widget reader) => MaterialApp(
   supportedLocales: AppLocalizations.supportedLocales,
   localizationsDelegates: AppLocalizations.localizationsDelegates,
